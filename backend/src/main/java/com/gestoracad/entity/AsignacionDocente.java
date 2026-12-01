@@ -27,6 +27,14 @@ public class AsignacionDocente extends EntidadBase {
     @JoinColumn(name = "docente_id", nullable = false)
     private Docente teacher;
 
+    /**
+     * Sección real que respalda la asignación. Puede ser nula en asignaciones
+     * legadas que solo conservan periodo, curso y código de sección como texto.
+     */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "seccion_id")
+    private Seccion sectionRef;
+
     @Column(name = "periodo", nullable = false, length = 20)
     private String period;
 
@@ -73,6 +81,16 @@ public class AsignacionDocente extends EntidadBase {
 /** Establece el valor de {@code teacher}. */
     public void setTeacher(Docente teacher) {
         this.teacher = teacher;
+    }
+
+    /** Obtiene la sección real vinculada a la asignación. */
+    public Seccion getSectionRef() {
+        return sectionRef;
+    }
+
+    /** Establece la sección real vinculada a la asignación. */
+    public void setSectionRef(Seccion sectionRef) {
+        this.sectionRef = sectionRef;
     }
 
 /** Obtiene el valor de {@code period}. */

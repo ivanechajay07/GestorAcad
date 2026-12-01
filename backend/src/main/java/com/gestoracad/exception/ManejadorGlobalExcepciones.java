@@ -6,6 +6,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -144,6 +147,62 @@ public class ManejadorGlobalExcepciones {
                 request.getRequestURI()
         );
         return new ResponseEntity<>(error, HttpStatus.METHOD_NOT_ALLOWED);
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<DtoRespuestaError> handleOptimisticLock(
+            ObjectOptimisticLockingFailureException ex, HttpServletRequest request) {
+        log.warn("Conflicto de concurrencia en {}: {}", request.getRequestURI(), ex.getMessage());
+        DtoRespuestaError error = new DtoRespuestaError(
+                HttpStatus.CONFLICT.value(),
+                HttpStatus.CONFLICT.getReasonPhrase(),
+                "Otro usuario modificó esta información mientras la editabas. Recarga los datos e inténtalo nuevamente.",
+                request.getRequestURI()
+        );
+        return new ResponseEntity<>(error, HttpStatus.CONFLICT);
+    }
+
+    @ExceptionHandler(JpaSystemException.class)
+    public ResponseEntity<DtoRespuestaError> handleJpaSystemException(
+            JpaSystemException ex, HttpServletRequest request) {
+        Throwable root = ex.getRootCause();
+        String detalle = root != null && root.getMessage() != null ? root.getMessage() : ex.getMessage();
+        boolean restriccion = detalle != null && (
+                detalle.toLowerCase().contains("constraint")
+                        || detalle.toLowerCase().contains("check")
+                        || detalle.toLowerCase().contains("foreign key")
+                        || detalle.toLowerCase().contains("data truncation"));
+        if (restriccion) {
+            log.warn("Restricción de datos en {}: {}", request.getRequestURI(), detalle);
+            DtoRespuestaError error = new DtoRespuestaError(
+                    HttpStatus.BAD_REQUEST.value(),
+                    "Datos inválidos",
+                    "Uno o más valores no pertenecen al catálogo permitido o no cumplen las reglas del sistema.",
+                    request.getRequestURI()
+            );
+            return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+        }
+        log.error("Error de persistencia en {}: ", request.getRequestURI(), ex);
+        DtoRespuestaError error = new DtoRespuestaError(
+                HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
+                "Ocurrió un error interno en el servidor. Por favor contacte al administrador.",
+                request.getRequestURI()
+        );
+        return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<DtoRespuestaError> handleDataIntegrity(
+            DataIntegrityViolationException ex, HttpServletRequest request) {
+        log.warn("Conflicto de integridad en {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
+        DtoRespuestaError error = new DtoRespuestaError(
+                HttpStatus.CONFLICT.value(),
+                HttpStatus.CONFLICT.getReasonPhrase(),
+                "La operación entra en conflicto con otro cambio reciente. Recarga los datos e inténtalo nuevamente.",
+                request.getRequestURI()
+        );
+        return new ResponseEntity<>(error, HttpStatus.CONFLICT);
     }
 
     @ExceptionHandler(Exception.class)

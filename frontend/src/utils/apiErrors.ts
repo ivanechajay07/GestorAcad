@@ -11,12 +11,19 @@ export interface ApiErrorData {
 }
 
 interface ApiErrorShape {
-  response?: { data?: ApiErrorData };
+  response?: { status?: number; data?: ApiErrorData };
 }
 
 const readErrorData = (err: unknown): ApiErrorData | undefined => {
   if (!err || typeof err !== 'object') return undefined;
   return (err as ApiErrorShape).response?.data;
+};
+
+/** Devuelve el código HTTP del error, si la respuesta llegó al cliente. */
+export const getApiErrorStatus = (err: unknown): number | undefined => {
+  if (!err || typeof err !== 'object') return undefined;
+  const status = (err as ApiErrorShape).response?.status;
+  return typeof status === 'number' ? status : undefined;
 };
 
 /** Devuelve el mapa de errores por campo enviado por el backend. */

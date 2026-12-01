@@ -25,6 +25,9 @@ interface AuditActivityPanelProps {
   dias: number;
   onSelectDias: (dias: number) => void;
   onReload: () => void;
+  /** Filtro de acción activo en la tabla inferior, opcional. */
+  selectedAction?: string;
+  onSelectAction?: (actionKey: string) => void;
 }
 
 const percent = (value: number, total: number): number =>
@@ -49,6 +52,8 @@ export const AuditActivityPanel: React.FC<AuditActivityPanelProps> = ({
   dias,
   onSelectDias,
   onReload,
+  selectedAction,
+  onSelectAction,
 }) => {
   const [hoveredDay, setHoveredDay] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
@@ -158,6 +163,9 @@ export const AuditActivityPanel: React.FC<AuditActivityPanelProps> = ({
           </span>
           <span className="audit-kpi__label">Tasa de éxito</span>
           <strong className="audit-kpi__value">{successRate} %</strong>
+          <div className="audit-kpi__meter" aria-hidden="true">
+            <span style={{ width: `${successRate}%` }} />
+          </div>
           <span className="audit-kpi__hint">
             {summary.exitos} éxitos · {summary.fallos} fallos
           </span>
@@ -211,40 +219,58 @@ export const AuditActivityPanel: React.FC<AuditActivityPanelProps> = ({
                   <span>{Math.round(maxTotal / 2)}</span>
                   <span>0</span>
                 </div>
-                <div className={`audit-bars${dias > 14 ? ' audit-bars--dense' : ''}`} role="group" aria-label="Eventos registrados por día">
-                  {bars.map((day, index) => {
-                    const showLabel = index % labelStep === 0 || index === bars.length - 1;
-                    return (
-                      <button
-                        key={day.clave}
-                        type="button"
-                        className={`audit-bar${day.total === 0 ? ' is-empty' : ''}`}
-                        style={{ '--bar-height': `${day.percent}%` } as React.CSSProperties}
-                        aria-label={`${day.etiqueta}: ${day.total} eventos`}
-                        aria-pressed={selectedDay === index}
-                        onMouseEnter={() => setHoveredDay(index)}
-                        onMouseLeave={() => setHoveredDay(null)}
-                        onFocus={() => setHoveredDay(index)}
-                        onBlur={() => setHoveredDay(null)}
-                        onClick={() => setSelectedDay((current) => (current === index ? null : index))}
-                      >
-                        <span className="audit-bar__value">{day.total}</span>
-                        <span className="audit-bar__track" aria-hidden="true">
-                          <span className="audit-bar__fill" />
-                        </span>
-                        <span className="audit-bar__label" aria-hidden="true">
-                          {showLabel ? day.etiqueta : '\u00a0'}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="audit-chart__bars-wrap">
+                  <div className="audit-chart__gridlines" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                  <div className={`audit-bars${dias > 14 ? ' audit-bars--dense' : ''}`} role="group" aria-label="Eventos registrados por día">
+                    {bars.map((day, index) => {
+                      const showLabel = index % labelStep === 0 || index === bars.length - 1;
+                      return (
+                        <button
+                          key={day.clave}
+                          type="button"
+                          className={`audit-bar${day.total === 0 ? ' is-empty' : ''}`}
+                          style={{ '--bar-height': `${day.percent}%` } as React.CSSProperties}
+                          aria-label={`${day.etiqueta}: ${day.total} eventos`}
+                          aria-pressed={selectedDay === index}
+                          onMouseEnter={() => setHoveredDay(index)}
+                          onMouseLeave={() => setHoveredDay(null)}
+                          onFocus={() => setHoveredDay(index)}
+                          onBlur={() => setHoveredDay(null)}
+                          onClick={() => setSelectedDay((current) => (current === index ? null : index))}
+                        >
+                          <span className="audit-bar__value">{day.total > 0 ? day.total : ''}</span>
+                          <span className="audit-bar__track" aria-hidden="true">
+                            <span className="audit-bar__fill" />
+                          </span>
+                          <span className="audit-bar__label" aria-hidden="true">
+                            {showLabel ? day.etiqueta : '\u00a0'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              <div className="audit-chart__status" role="status" aria-live="polite">
-                {activeDay
-                  ? `${activeDay.etiqueta}: ${activeDay.total} evento${activeDay.total === 1 ? '' : 's'} (${percent(activeDay.total, maxTotal)} % del pico)`
-                  : 'Pasa el cursor, usa Tab o selecciona un día para fijar su detalle.'}
+              <div className={`audit-chart__status${activeDay ? ' is-active' : ''}`} role="status" aria-live="polite">
+                <span>
+                  {activeDay
+                    ? `${activeDay.etiqueta}: ${activeDay.total} evento${activeDay.total === 1 ? '' : 's'} · ${percent(activeDay.total, maxTotal)} % del pico · ${percent(activeDay.total, summary.total)} % del periodo`
+                    : 'Pasa el cursor, usa Tab o selecciona un día para fijar su detalle.'}
+                </span>
+                {selectedDay !== null && (
+                  <button
+                    type="button"
+                    className="audit-chart__clear"
+                    onClick={() => setSelectedDay(null)}
+                  >
+                    Quitar selección
+                  </button>
+                )}
               </div>
 
               <div className="sr-only">
@@ -284,23 +310,47 @@ export const AuditActivityPanel: React.FC<AuditActivityPanelProps> = ({
             </div>
           ) : (
             <ul className="audit-action-list">
-              {summary.porAccion.slice(0, 6).map((action) => (
-                <li key={action.clave} className="audit-action-row">
-                  <div className="audit-action-row__head">
-                    <span className="audit-action-row__label">{formatAuditAction(action.clave)}</span>
-                    <span className="audit-action-row__total">
-                      {action.total}
-                      <span className="audit-action-row__pct">{percent(action.total, summary.total)} %</span>
+              {summary.porAccion.slice(0, 6).map((action) => {
+                const tone = auditActionTone(action.clave);
+                const pct = percent(action.total, summary.total);
+                const isSelected = Boolean(selectedAction && selectedAction === action.clave);
+                const content = (
+                  <>
+                    <div className="audit-action-row__head">
+                      <span className="audit-action-row__label">
+                        <span className={`audit-action-row__dot is-${tone}`} aria-hidden="true" />
+                        {formatAuditAction(action.clave)}
+                      </span>
+                      <span className="audit-action-row__total">
+                        {action.total}
+                        <span className="audit-action-row__pct">{pct} %</span>
+                      </span>
+                    </div>
+                    <span className="audit-action-row__track" aria-hidden="true">
+                      <span
+                        className={`audit-action-row__fill is-${tone}`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </span>
-                  </div>
-                  <span className="audit-action-row__track" aria-hidden="true">
-                    <span
-                      className={`audit-action-row__fill is-${auditActionTone(action.clave)}`}
-                      style={{ width: `${percent(action.total, summary.total)}%` }}
-                    />
-                  </span>
-                </li>
-              ))}
+                  </>
+                );
+                return (
+                  <li key={action.clave} className="audit-action-row">
+                    {onSelectAction ? (
+                      <button
+                        type="button"
+                        className={`audit-action-row__btn${isSelected ? ' is-selected' : ''}`}
+                        aria-pressed={isSelected}
+                        onClick={() => onSelectAction(action.clave)}
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      content
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { TeacherRequestDto } from '../../services/approvalService';
 import type { PortalCourseDto } from '../../services/portalService';
 import { CourseDetailPanel } from './CourseDetailPanel';
 
@@ -101,5 +102,71 @@ describe('CourseDetailPanel', () => {
     expect(html).toContain('Sin evaluaciones registradas');
     expect(html).toContain('0 evaluaciones');
     expect(html).toContain('<strong>0%</strong>');
+  });
+
+  it('distingue una revisión derivada a coordinación de una aprobación final', () => {
+    const course: PortalCourseDto = {
+      ...baseCourse,
+      grades: [{ ...baseCourse.grades[0], evaluationId: 10 }],
+    };
+    const review: TeacherRequestDto = {
+      id: 1,
+      type: 'REVISION_NOTA',
+      sectionId: 3,
+      periodCode: '2026-II',
+      courseCode: 'MAT-101',
+      courseName: 'Matemática I',
+      sectionCode: 'A',
+      teacherId: 5,
+      teacherName: 'Carlos Santana',
+      evaluationId: 10,
+      evaluationName: 'Examen final',
+      reason: 'Solicito revisión del examen.',
+      status: 'APROBADA',
+      response: 'Enviada a coordinación para validación.',
+      createdAt: '2026-05-01T10:00:00',
+    };
+
+    const derived = renderToStaticMarkup(
+      <CourseDetailPanel course={course} reviewRequests={[review]} />
+    );
+    expect(derived).toContain('Derivada a coordinación');
+    expect(derived).not.toContain('Revisión Aprobada');
+
+    const approved = renderToStaticMarkup(
+      <CourseDetailPanel course={course} reviewRequests={[{ ...review, response: 'Nota corregida.' }]} />
+    );
+    expect(approved).toContain('Revisión Aprobada');
+    expect(approved).not.toContain('Derivada a coordinación');
+  });
+
+  it('muestra siempre la respuesta final cuando la revisión fue rechazada', () => {
+    const course: PortalCourseDto = {
+      ...baseCourse,
+      grades: [{ ...baseCourse.grades[0], evaluationId: 10 }],
+    };
+    const review: TeacherRequestDto = {
+      id: 2,
+      type: 'REVISION_NOTA',
+      sectionId: 3,
+      periodCode: '2026-II',
+      courseCode: 'MAT-101',
+      courseName: 'Matemática I',
+      sectionCode: 'A',
+      teacherId: 5,
+      teacherName: 'Carlos Santana',
+      evaluationId: 10,
+      evaluationName: 'Examen final',
+      reason: 'Solicito revisión del examen.',
+      status: 'RECHAZADA',
+      response: 'La nota registrada es correcta.',
+      createdAt: '2026-05-02T10:00:00',
+    };
+
+    const html = renderToStaticMarkup(
+      <CourseDetailPanel course={course} reviewRequests={[review]} />
+    );
+    expect(html).toContain('Revisión Rechazada');
+    expect(html).toContain('La nota registrada es correcta.');
   });
 });

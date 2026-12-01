@@ -8,11 +8,16 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
+import { LoadErrorPanel } from '../components/ui/LoadErrorPanel';
 
 import { Modal } from '../components/ui/Modal';
 
 import { PageHeader } from '../components/ui/PageHeader';
 import { FormSummary } from '../components/ui/FormSummary';
+import { FormField } from '../components/ui/FormField';
+import { PasswordInput } from '../components/ui/PasswordInput';
+import { DataTable } from '../components/ui/DataTable';
+import type { ActiveFilterChip, DataTableColumn, DataTableSort } from '../components/ui/DataTable';
 import { DatePicker } from '../components/ui/DatePicker';
 
 import { Pagination } from '../components/ui/Pagination';
@@ -33,8 +38,10 @@ import { useToast } from '../contexts/ToastContext';
 
 import { studentService } from '../services/studentService';
 import { reportService } from '../services/reportService';
+import { paymentService } from '../services/paymentService';
 
 import type { StudentAdmissionDto, StudentDto } from '../services/studentService';
+import type { PaymentDto } from '../services/paymentService';
 
 import { userService } from '../services/userService';
 
@@ -53,6 +60,8 @@ import { defaultListViewMode } from '../utils/viewMode';
 import { readImageAsDataUrl } from '../utils/imageUpload';
 
 import { isPasswordSecure } from '../utils/passwordPolicy';
+
+import { downloadCsv } from '../utils/csv';
 
 import {
 
@@ -99,6 +108,8 @@ import {
   Phone,
 
   UserRound,
+
+  CreditCard,
 
 } from 'lucide-react';
 
@@ -292,39 +303,7 @@ const STUDENT_FIELD_STEPS: Record<string, number> = {
 
 
 
-const Field: React.FC<{
-
-  label: string;
-
-  children: React.ReactNode;
-
-  hint?: string;
-
-  icon?: React.ReactNode;
-
-  error?: string;
-
-}> = ({ label, children, hint, icon, error }) => (
-
-  <label className={`field${error ? ' field--invalid' : ''}`}>
-
-    <span className="field-label">
-
-      {icon && <span className="field-label__icon" aria-hidden="true">{icon}</span>}
-
-      {label}
-
-    </span>
-
-    {children}
-
-    {error && <span className="field-error" role="alert">{error}</span>}
-
-    {hint && <span className="field-hint">{hint}</span>}
-
-  </label>
-
-);
+const Field = FormField;
 
 
 
@@ -380,6 +359,8 @@ export const StudentsPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
 
 
   const [faculties, setFaculties] = useState<FacultyDto[]>([]);
@@ -400,11 +381,19 @@ export const StudentsPage: React.FC = () => {
 
   const [page, setPage] = useState(1);
 
-  const PAGE_SIZE = 8;
+  const [pageSize, setPageSize] = useState(8);
 
+  const [sort, setSort] = useState<DataTableSort | null>(null);
 
+  const [selectedIds, setSelectedIds] = useState<Set<string | number>>(new Set());
+
+  const [busyStudentId, setBusyStudentId] = useState<number | null>(null);
+
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const [studentModal, setStudentModal] = useState(false);
+
+  const [studentInitialSnapshot, setStudentInitialSnapshot] = useState('');
 
   const [studentStep, setStudentStep] = useState(0);
 
@@ -464,6 +453,18 @@ export const StudentsPage: React.FC = () => {
 
   const [manageLoading, setManageLoading] = useState(false);
 
+  const [payments, setPayments] = useState<PaymentDto[]>([]);
+
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
+
+  const [paymentsError, setPaymentsError] = useState<string | null>(null);
+
+  const [paymentForm, setPaymentForm] = useState<Partial<PaymentDto> | null>(null);
+
+  const [paymentFormError, setPaymentFormError] = useState<string | null>(null);
+
+  const [paymentSaving, setPaymentSaving] = useState(false);
+
 
 
   const canCreate = hasPermission('ESTUDIANTE_CREATE');
@@ -474,11 +475,17 @@ export const StudentsPage: React.FC = () => {
 
   const canManageAdmission = hasPermission('ADMISION_CREATE');
 
+  const canManageStudentRecord = canEdit
+    || canManageAdmission
+    || ['ADMISION_EDIT', 'ADMISION_DELETE', 'MATRICULA_CREATE', 'MATRICULA_EDIT'].some(hasPermission);
+
 
 
   const reload = useCallback(async () => {
 
     setLoading(true);
+
+    setLoadError(null);
 
     setCatalogLoading(true);
 
@@ -512,7 +519,11 @@ export const StudentsPage: React.FC = () => {
 
       } else {
 
-        toast.error(errMsg(studentsResult.reason, 'No se pudo cargar el padrón estudiantil'));
+        const message = errMsg(studentsResult.reason, 'No se pudo cargar el padrón estudiantil');
+
+        setLoadError(message);
+
+        toast.error(message);
 
       }
 
@@ -598,7 +609,9 @@ export const StudentsPage: React.FC = () => {
 
   const availableCareers = useMemo(() => {
 
-    const list = careersForFaculty(careerCatalog, studentForm.faculty);
+    const list = studentForm.faculty
+      ? careersForFaculty(careerCatalog, studentForm.faculty)
+      : careerCatalog;
 
     return list.filter((c) => c.active !== false || c.name === studentForm.career);
 
@@ -606,37 +619,95 @@ export const StudentsPage: React.FC = () => {
 
 
 
-  const filteredStudents = useMemo(
+  const filteredStudents = useMemo(() => {
 
-    () =>
+    const list = students.filter((s) => {
 
-      students.filter((s) => {
+      const term = searchQuery.toLowerCase();
 
-        const term = searchQuery.toLowerCase();
+      const matchesSearch =
 
-        const matchesSearch =
+        !term ||
 
-          !term ||
+        `${s.firstName} ${s.lastName}`.toLowerCase().includes(term) ||
 
-          `${s.firstName} ${s.lastName}`.toLowerCase().includes(term) ||
+        s.code.toLowerCase().includes(term) ||
 
-          s.code.toLowerCase().includes(term) ||
+        (s.documentId ?? '').includes(term) ||
 
-          (s.documentId ?? '').includes(term) ||
+        (s.email ?? '').toLowerCase().includes(term);
 
-          (s.email ?? '').toLowerCase().includes(term);
+      const matchesCareer = selectedCareer === 'ALL' || s.career === selectedCareer;
 
-        const matchesCareer = selectedCareer === 'ALL' || s.career === selectedCareer;
+      const matchesCondition = selectedCondition === 'ALL' || s.condition === selectedCondition;
 
-        const matchesCondition = selectedCondition === 'ALL' || s.condition === selectedCondition;
+      return matchesSearch && matchesCareer && matchesCondition;
 
-        return matchesSearch && matchesCareer && matchesCondition;
+    });
 
-      }),
+    if (!sort) return list;
+    const factor = sort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sort.key === 'currentCycle') {
+        return ((a.currentCycle ?? 0) - (b.currentCycle ?? 0)) * factor;
+      }
+      if (sort.key === 'weightedAverage') {
+        return ((a.weightedAverage ?? 0) - (b.weightedAverage ?? 0)) * factor;
+      }
+      const getText = (s: StudentDto) => {
+        if (sort.key === 'code') return s.code;
+        if (sort.key === 'name') return `${s.firstName} ${s.lastName}`;
+        if (sort.key === 'career') return s.career ?? '';
+        if (sort.key === 'condition') return CONDITION_LABEL(s.condition);
+        if (sort.key === 'enrollmentStatus') {
+          return s.active === false ? 'Inactivo' : (s.enrollmentStatus ?? '');
+        }
+        return '';
+      };
+      return getText(a).localeCompare(getText(b), 'es', { sensitivity: 'base' }) * factor;
+    });
 
-    [students, searchQuery, selectedCareer, selectedCondition]
+  }, [students, searchQuery, selectedCareer, selectedCondition, sort]);
 
+  const pagedStudents = useMemo(
+    () => filteredStudents.slice((page - 1) * pageSize, page * pageSize),
+    [filteredStudents, page, pageSize]
   );
+
+  const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (searchQuery.trim()) {
+      chips.push({
+        key: 'search',
+        label: 'Búsqueda',
+        value: searchQuery.trim(),
+        onRemove: () => setSearchQuery(''),
+      });
+    }
+    if (selectedCareer !== 'ALL') {
+      chips.push({
+        key: 'career',
+        label: 'Carrera',
+        value: selectedCareer,
+        onRemove: () => setSelectedCareer('ALL'),
+      });
+    }
+    if (selectedCondition !== 'ALL') {
+      chips.push({
+        key: 'condition',
+        label: 'Condición',
+        value: CONDITION_LABEL(selectedCondition),
+        onRemove: () => setSelectedCondition('ALL'),
+      });
+    }
+    return chips;
+  }, [searchQuery, selectedCareer, selectedCondition]);
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setSelectedCareer('ALL');
+    setSelectedCondition('ALL');
+  };
 
 
 
@@ -650,17 +721,21 @@ export const StudentsPage: React.FC = () => {
 
     setStudentStep(0);
 
+    let initialForm: StudentDto;
+
     if (student) {
 
       const faculty = student.faculty || facultyNameForCareer(careerCatalog, student.career) || '';
 
-      setStudentForm({ ...student, faculty });
+      initialForm = { ...student, faculty };
 
     } else {
 
-      setStudentForm(emptyStudent());
+      initialForm = emptyStudent();
 
     }
+
+    setStudentForm(initialForm);
 
     const availableLinks = linkableUsers.filter(
       (candidate) => !students.some((item) => item.userId === candidate.id && item.id !== student?.id)
@@ -668,20 +743,38 @@ export const StudentsPage: React.FC = () => {
 
     const shouldCreate = !student?.userId && availableLinks.length === 0 && canCreateAccounts;
 
-    setAccountMode(shouldCreate ? 'create' : 'link');
+    const nextMode = shouldCreate ? 'create' : 'link';
+
+    setAccountMode(nextMode);
 
     const suggestedUsername = student?.code
       ? `estudiante.${student.code.toLowerCase().replace(/[^a-z0-9._-]+/g, '')}`
       : '';
 
-    setAccountForm({
+    const initialAccount = {
       username: shouldCreate ? suggestedUsername : '',
       email: student?.email ?? '',
       password: '',
-    });
+    };
+
+    setAccountForm(initialAccount);
+    setStudentInitialSnapshot(JSON.stringify({ form: initialForm, account: initialAccount, mode: nextMode }));
 
     setStudentModal(true);
 
+  };
+
+  const validateSingleStudentField = (field: string) => {
+    const errors = validateStudentStep(studentStep);
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (errors[field]) {
+        next[field] = errors[field];
+      } else {
+        delete next[field];
+      }
+      return next;
+    });
   };
 
 
@@ -1090,7 +1183,9 @@ export const StudentsPage: React.FC = () => {
 
     if (!student.id) return;
 
-    const next = student.active === false;
+    const studentId = student.id;
+    const previous = student.active !== false;
+    const next = !previous;
 
     if (!next) {
 
@@ -1110,20 +1205,87 @@ export const StudentsPage: React.FC = () => {
 
     }
 
+    setBusyStudentId(studentId);
     try {
 
-      await studentService.toggleStudentStatus(student.id, next);
+      await studentService.toggleStudentStatus(studentId, next);
 
-      setStudents((prev) => prev.map((s) => (s.id === student.id ? { ...s, active: next } : s)));
+      setStudents((prev) => prev.map((s) => (s.id === studentId ? { ...s, active: next } : s)));
 
-      flashSuccess(next ? 'Estudiante habilitado.' : 'Estudiante deshabilitado.');
+      toast.success(next ? 'Estudiante habilitado.' : 'Estudiante deshabilitado.', {
+        action: {
+          label: 'Deshacer',
+          onClick: async () => {
+            await studentService.toggleStudentStatus(studentId, previous);
+            setStudents((prev) => prev.map((s) => (s.id === studentId ? { ...s, active: previous } : s)));
+            toast.info(`Estado restaurado para ${student.firstName} ${student.lastName}.`);
+          },
+        },
+      });
 
     } catch (err) {
 
       toast.error(errMsg(err, 'Error al cambiar el estado del estudiante'));
 
+    } finally {
+      setBusyStudentId(null);
     }
 
+  };
+
+  const handleBulkToggleStudents = async (targetActive: boolean) => {
+    const targets = students.filter((s) => s.id != null && selectedIds.has(s.id) && (s.active !== false) !== targetActive);
+    if (targets.length === 0) {
+      toast.info(targetActive ? 'Los estudiantes seleccionados ya están activos.' : 'Los estudiantes seleccionados ya están inactivos.');
+      return;
+    }
+    if (!targetActive) {
+      const ok = await confirm({
+        title: 'Deshabilitar estudiantes seleccionados',
+        message: `¿Deshabilitar ${targets.length} estudiante(s) seleccionado(s)?`,
+        confirmLabel: 'Deshabilitar',
+        variant: 'danger',
+      });
+      if (!ok) return;
+    }
+    setBulkBusy(true);
+    try {
+      await Promise.all(targets.map((s) => studentService.toggleStudentStatus(s.id!, targetActive)));
+      const targetIds = new Set(targets.map((s) => s.id!));
+      setStudents((prev) => prev.map((s) => (s.id != null && targetIds.has(s.id) ? { ...s, active: targetActive } : s)));
+      setSelectedIds(new Set());
+      toast.success(`${targets.length} estudiante(s) ${targetActive ? 'habilitado(s)' : 'deshabilitado(s)'}.`);
+    } catch (err) {
+      toast.error(errMsg(err, 'No se pudo actualizar el lote seleccionado'));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleExportSelectedStudents = () => {
+    const selectedRows = students.filter((s) => s.id != null && selectedIds.has(s.id));
+    if (selectedRows.length === 0) return;
+    downloadCsv(
+      `estudiantes_seleccion_${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        ['Código', 'Nombres', 'Apellidos', 'DNI', 'Correo', 'Facultad', 'Carrera', 'Ciclo', 'Promedio', 'Condición', 'Estado'],
+        ...selectedRows.map((s) => [
+          s.code,
+          s.firstName,
+          s.lastName,
+          s.documentId ?? '',
+          s.email ?? '',
+          s.faculty ?? '',
+          s.career ?? '',
+          s.currentCycle ?? 1,
+          (s.weightedAverage ?? 0).toFixed(2),
+          CONDITION_LABEL(s.condition),
+          s.active === false ? 'Inactivo' : s.enrollmentStatus,
+        ]),
+      ],
+      ';'
+    );
+    toast.success(`Exportados ${selectedRows.length} estudiante(s) seleccionado(s).`);
   };
 
 
@@ -1142,6 +1304,14 @@ export const StudentsPage: React.FC = () => {
 
     setManageLoading(true);
 
+    setPayments([]);
+
+    setPaymentsError(null);
+
+    setPaymentForm(null);
+
+    setPaymentsLoading(true);
+
     try {
 
       const res = await studentService.getAdmissions(student.id);
@@ -1155,6 +1325,176 @@ export const StudentsPage: React.FC = () => {
     } finally {
 
       setManageLoading(false);
+
+    }
+
+    try {
+
+      const res = await paymentService.listByStudent(student.id);
+
+      setPayments(res.data);
+
+    } catch (err) {
+
+      setPaymentsError(errMsg(err, 'No se pudieron cargar los pagos'));
+
+    } finally {
+
+      setPaymentsLoading(false);
+
+    }
+
+  };
+
+  const openPaymentForm = (payment?: PaymentDto) => {
+
+    setPaymentForm(payment ? { ...payment } : {
+
+      studentId: manageStudent?.id ?? 0,
+
+      concept: '',
+
+      amount: 0,
+
+      dueDate: new Date().toISOString().slice(0, 10),
+
+      status: 'PENDIENTE',
+
+      method: '',
+
+      reference: '',
+
+    });
+
+    setPaymentFormError(null);
+
+  };
+
+  const refreshPayments = async (studentId: number) => {
+
+    const res = await paymentService.listByStudent(studentId);
+
+    setPayments(res.data);
+
+  };
+
+  const handleSavePayment = async (event: React.FormEvent) => {
+
+    event.preventDefault();
+
+    if (!paymentForm || !manageStudent?.id) return;
+
+    const concept = (paymentForm.concept ?? '').trim();
+
+    const amount = Number(paymentForm.amount ?? 0);
+
+    if (!concept) {
+
+      setPaymentFormError('El concepto es obligatorio.');
+
+      return;
+
+    }
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+
+      setPaymentFormError('El monto debe ser mayor a 0.');
+
+      return;
+
+    }
+
+    if (!paymentForm.dueDate) {
+
+      setPaymentFormError('La fecha de vencimiento es obligatoria.');
+
+      return;
+
+    }
+
+    setPaymentSaving(true);
+
+    setPaymentFormError(null);
+
+    try {
+
+      const payload = {
+
+        studentId: manageStudent.id,
+
+        concept,
+
+        amount,
+
+        dueDate: paymentForm.dueDate,
+
+        status: paymentForm.status ?? 'PENDIENTE',
+
+        method: paymentForm.method ?? null,
+
+        reference: paymentForm.reference ?? null,
+
+      } as const;
+
+      if (paymentForm.id) {
+
+        await paymentService.update(paymentForm.id, payload);
+
+        toast.success('Pago actualizado correctamente.');
+
+      } else {
+
+        await paymentService.create(payload);
+
+        toast.success('Pago registrado correctamente.');
+
+      }
+
+      await refreshPayments(manageStudent.id);
+
+      setPaymentForm(null);
+
+    } catch (err) {
+
+      setPaymentFormError(errMsg(err, 'No se pudo guardar el pago'));
+
+    } finally {
+
+      setPaymentSaving(false);
+
+    }
+
+  };
+
+  const handleDeletePayment = async (payment: PaymentDto) => {
+
+    if (!payment.id || !manageStudent?.id) return;
+
+    const confirmed = await confirm({
+
+      title: 'Eliminar pago',
+
+      message: `Se eliminará "${payment.concept}". Esta acción es un borrado lógico.`,
+
+      confirmLabel: 'Eliminar',
+
+      variant: 'danger',
+
+    });
+
+    if (!confirmed) return;
+
+    try {
+
+      await paymentService.remove(payment.id);
+
+      await refreshPayments(manageStudent.id);
+
+      toast.success('Pago eliminado correctamente.');
+
+    } catch (err) {
+
+      toast.error(errMsg(err, 'No se pudo eliminar el pago'));
 
     }
 
@@ -1462,7 +1802,25 @@ export const StudentsPage: React.FC = () => {
 
 
 
-      {loading ? (
+      {loadError && (
+
+        <LoadErrorPanel
+
+          title="No se pudo cargar el padrón estudiantil"
+
+          message={loadError}
+
+          onRetry={() => void reload()}
+
+          retrying={loading}
+
+        />
+
+      )}
+
+
+
+      {loading && viewMode === 'cards' && students.length === 0 ? (
 
         <LoadingSpinner message="Consultando el padrón estudiantil en la base de datos..." />
 
@@ -1476,7 +1834,7 @@ export const StudentsPage: React.FC = () => {
 
             <div className="stagger" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '18px' }}>
 
-              {filteredStudents.map((s) => (
+              {pagedStudents.map((s) => (
 
                 <Card key={s.id} interactive className="card-fill">
 
@@ -1604,7 +1962,7 @@ export const StudentsPage: React.FC = () => {
 
               ))}
 
-              {filteredStudents.length === 0 && (
+              {filteredStudents.length === 0 && !loadError && (
 
                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>No se encontraron estudiantes con los filtros aplicados.</p>
 
@@ -1622,184 +1980,229 @@ export const StudentsPage: React.FC = () => {
 
             <Card>
 
-              <p className="table-scroll-hint">Desliza para ver más columnas →</p>
-
-              <div className="data-table-wrap">
-
-                <table className="data-table data-table--stack table--students">
-                  <colgroup>
-                    <col style={{ width: '9%' }} />
-                    <col style={{ width: '22%' }} />
-                    <col style={{ width: '22%' }} />
-                    <col style={{ width: '7%' }} />
-                    <col style={{ width: '8%' }} />
-                    <col style={{ width: '12%' }} />
-                    <col style={{ width: '11%' }} />
-                    <col style={{ width: '9%' }} />
-                  </colgroup>
-
-                  <thead>
-
-                    <tr>
-
-                      <th>Código</th>
-
-                      <th>Estudiante</th>
-
-                      <th>Carrera / Escuela</th>
-
-                      <th>Ciclo</th>
-
-                      <th>Promedio</th>
-
-                      <th>Condición</th>
-
-                      <th>Matrícula</th>
-
-                      <th style={{ textAlign: 'center' }}>Acciones</th>
-
-                    </tr>
-
-                  </thead>
-
-                  <tbody>
-
-                    {filteredStudents.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((s) => (
-
-                      <tr key={s.id}>
-
-                        <td className="cell-strong cell-mono table-code">{s.code}</td>
-
-                        <td className="cell-strong">
-                          <div className="table-person">
-                            <span className="table-avatar" aria-hidden="true">
-
-                              {s.avatar
-
-                                ? <img src={s.avatar} alt="" />
-
-                                : (s.firstName?.[0] ?? '') + (s.lastName?.[0] ?? '')}
-
-                            </span>
-                            <div className="table-person__copy">
-                              <span title={`${s.firstName} ${s.lastName}`}>{s.firstName} {s.lastName}</span>
-                              <small>DNI: {s.documentId || '—'}</small>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td title={s.career || undefined}>{s.career || '—'}</td>
-
-                        <td><Badge variant="outline" size="sm">Ciclo {s.currentCycle ?? 1}</Badge></td>
-
-                        <td style={{ fontWeight: 700, color: (s.weightedAverage ?? 0) >= 16 ? 'var(--accent-emerald)' : 'var(--text-main)' }}>
-
-                          {(s.weightedAverage ?? 0).toFixed(2)}
-
-                        </td>
-
-                        <td>
-
-                          <Badge variant={conditionVariant(s.condition)} size="sm">{CONDITION_LABEL(s.condition)}</Badge>
-
-                        </td>
-
-                        <td>
-
-                          <Badge variant={s.active === false ? 'danger' : enrollmentVariant(s.enrollmentStatus)} size="sm">
-
-                            {s.active === false ? 'Inactivo' : ENROLLMENT_STATUS.find((e) => e.value === s.enrollmentStatus)?.label ?? s.enrollmentStatus}
-
-                          </Badge>
-
-                        </td>
-
-                        <td>
-
-                          <div className="action-group">
-
-                            <button type="button" className="action-btn info" title="Ver ficha" aria-label="Ver ficha" onClick={() => openManage(s)}>
-
-                              <FileText size={15} />
-
-                            </button>
-
-                            {canEdit && (
-
-                              <button type="button" className="action-btn primary" title="Editar" aria-label="Editar" onClick={() => openStudentModal(s)}>
-
-                                <Pencil size={15} />
-
-                              </button>
-
-                            )}
-
-                            <ActionMenu
-
-                              className="action-menu__trigger--sm"
-
-                              label={`Más acciones para ${s.firstName} ${s.lastName}`}
-
-                              items={[
-
-                                {
-
-                                  label: s.active === false ? 'Habilitar' : 'Deshabilitar',
-
-                                  icon: <Power size={14} />,
-
-                                  onClick: () => handleToggleStudent(s),
-
-                                  hidden: !canEdit,
-
-                                },
-
-                                {
-
-                                  label: 'Eliminar registro',
-
-                                  icon: <Trash2 size={14} />,
-
-                                  onClick: () => handleDeleteStudent(s),
-
-                                  variant: 'danger',
-
-                                  hidden: !(canDelete && s.active !== false),
-
-                                },
-
-                              ]}
-
-                            />
-
-                          </div>
-
-                        </td>
-
-                      </tr>
-
-                    ))}
-
-                    {filteredStudents.length === 0 && (
-
-                      <tr>
-
-                        <td colSpan={8} style={{ color: 'var(--text-muted)' }}>No se encontraron estudiantes.</td>
-
-                      </tr>
-
+              <DataTable<StudentDto>
+                rows={pagedStudents}
+                rowKey={(s) => s.id ?? s.code}
+                tableClassName="table--students"
+                loading={loading}
+                sort={sort}
+                onSortChange={setSort}
+                selectable={canEdit || canExport}
+                selectedKeys={selectedIds}
+                onToggleRow={(key) => {
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(key)) next.delete(key);
+                    else next.add(key);
+                    return next;
+                  });
+                }}
+                onToggleAll={(checked) => {
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    pagedStudents.forEach((s) => {
+                      const key = s.id ?? s.code;
+                      if (checked) next.add(key);
+                      else next.delete(key);
+                    });
+                    return next;
+                  });
+                }}
+                onClearSelection={() => setSelectedIds(new Set())}
+                bulkActions={
+                  <>
+                    {canEdit && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={bulkBusy}
+                          isLoading={bulkBusy}
+                          onClick={() => handleBulkToggleStudents(true)}
+                        >
+                          Habilitar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={bulkBusy}
+                          onClick={() => handleBulkToggleStudents(false)}
+                        >
+                          Deshabilitar
+                        </Button>
+                      </>
                     )}
+                    <Button size="sm" variant="secondary" leftIcon={<Download size={14} />} onClick={handleExportSelectedStudents}>
+                      Exportar selección
+                    </Button>
+                  </>
+                }
+                activeFilters={activeFilterChips}
+                onClearAllFilters={clearAllFilters}
+                activeRowKey={manageStudent?.id ?? null}
+                onRowClick={(s) => openManage(s)}
+                emptyIcon={<Users size={22} />}
+                emptyTitle={
+                  loadError
+                    ? 'No se pudo cargar el padrón estudiantil'
+                    : students.length === 0
+                      ? 'Sin estudiantes registrados'
+                      : 'Sin coincidencias'
+                }
+                emptyDescription={
+                  loadError
+                    ? 'Revisa la conexión y usa Reintentar para volver a consultar los datos.'
+                    : students.length === 0
+                      ? 'Registra el primer estudiante desde el botón superior.'
+                      : 'Ajusta o limpia los filtros aplicados para ver más resultados.'
+                }
+                emptyAction={
+                  loadError ? (
+                    <Button size="sm" variant="secondary" onClick={() => void reload()} isLoading={loading}>
+                      Reintentar
+                    </Button>
+                  ) : activeFilterChips.length > 0 ? (
+                    <Button size="sm" variant="ghost" onClick={clearAllFilters}>
+                      Limpiar filtros
+                    </Button>
+                  ) : undefined
+                }
+                columns={[
+                  {
+                    key: 'code',
+                    label: 'Código',
+                    width: '10%',
+                    sortable: true,
+                    cellClassName: 'cell-strong cell-mono table-code',
+                    render: (s) => s.code,
+                  },
+                  {
+                    key: 'name',
+                    label: 'Estudiante',
+                    width: '21%',
+                    sortable: true,
+                    cellClassName: 'cell-strong',
+                    render: (s) => (
+                      <div className="table-person">
+                        <span className="table-avatar" aria-hidden="true">
+                          {s.avatar
+                            ? <img src={s.avatar} alt="" />
+                            : (s.firstName?.[0] ?? '') + (s.lastName?.[0] ?? '')}
+                        </span>
+                        <div className="table-person__copy">
+                          <span title={`${s.firstName} ${s.lastName}`}>{s.firstName} {s.lastName}</span>
+                          <small>DNI: {s.documentId || '—'}</small>
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'career',
+                    label: 'Carrera / Escuela',
+                    width: '17%',
+                    sortable: true,
+                    render: (s) => <span title={s.career || undefined}>{s.career || '—'}</span>,
+                  },
+                  {
+                    key: 'currentCycle',
+                    label: 'Ciclo',
+                    width: '8%',
+                    sortable: true,
+                    render: (s) => <Badge variant="outline" size="sm">Ciclo {s.currentCycle ?? 1}</Badge>,
+                  },
+                  {
+                    key: 'weightedAverage',
+                    label: 'Promedio',
+                    width: '9%',
+                    sortable: true,
+                    render: (s) => (
+                      <span style={{ fontWeight: 700, color: (s.weightedAverage ?? 0) >= 16 ? 'var(--accent-emerald)' : 'var(--text-main)' }}>
+                        {(s.weightedAverage ?? 0).toFixed(2)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'condition',
+                    label: 'Condición',
+                    width: '12%',
+                    sortable: true,
+                    render: (s) => (
+                      <Badge variant={conditionVariant(s.condition)} size="sm">{CONDITION_LABEL(s.condition)}</Badge>
+                    ),
+                  },
+                  {
+                    key: 'enrollmentStatus',
+                    label: 'Matrícula',
+                    width: '11%',
+                    sortable: true,
+                    render: (s) => (
+                      <Badge variant={s.active === false ? 'danger' : enrollmentVariant(s.enrollmentStatus)} size="sm">
+                        {s.active === false ? 'Inactivo' : ENROLLMENT_STATUS.find((e) => e.value === s.enrollmentStatus)?.label ?? s.enrollmentStatus}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    label: 'Acciones',
+                    width: '12%',
+                    align: 'center',
+                    render: (s) => (
+                      <div className="action-group">
+                        <button type="button" className="action-btn info" title="Ver ficha" aria-label={`Ver ficha de ${s.firstName} ${s.lastName}`} onClick={() => openManage(s)}>
+                          <FileText size={15} />
+                        </button>
+                        {canEdit && (
+                          <button type="button" className="action-btn primary" title="Editar" aria-label={`Editar ${s.firstName} ${s.lastName}`} onClick={() => openStudentModal(s)}>
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        <ActionMenu
+                          className="action-menu__trigger--sm"
+                          label={`Más acciones para ${s.firstName} ${s.lastName}`}
+                          items={[
+                            {
+                              label: s.active === false ? 'Habilitar' : 'Deshabilitar',
+                              icon: <Power size={14} />,
+                              onClick: () => handleToggleStudent(s),
+                              hidden: !canEdit || busyStudentId === s.id,
+                            },
+                            {
+                              label: 'Eliminar registro',
+                              icon: <Trash2 size={14} />,
+                              onClick: () => handleDeleteStudent(s),
+                              variant: 'danger',
+                              hidden: !(canDelete && s.active !== false),
+                            },
+                          ]}
+                        />
+                      </div>
+                    ),
+                  },
+                ] as DataTableColumn<StudentDto>[]}
+              />
 
-                  </tbody>
-
-                </table>
-
-              </div>
-
-              <Pagination page={page} pageSize={PAGE_SIZE} total={filteredStudents.length} onChange={setPage} itemLabel="estudiantes" />
+              <Pagination
+                page={page}
+                pageSize={pageSize}
+                total={filteredStudents.length}
+                onChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="estudiantes"
+              />
 
             </Card>
 
+          )}
+
+          {viewMode === 'cards' && filteredStudents.length > pageSize && (
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={filteredStudents.length}
+              onChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="estudiantes"
+            />
           )}
 
         </>
@@ -1821,6 +2224,11 @@ export const StudentsPage: React.FC = () => {
           subtitle="Complete la información en tres pasos: identidad, datos académicos y acceso."
 
           maxWidth="780px"
+
+          isDirty={
+            studentInitialSnapshot !== '' &&
+            JSON.stringify({ form: studentForm, account: accountForm, mode: accountMode }) !== studentInitialSnapshot
+          }
 
           onClose={() => setStudentModal(false)}
 
@@ -1936,41 +2344,94 @@ export const StudentsPage: React.FC = () => {
                     <h5 className="modal-form-section__title">Identificación</h5>
                   <div className="modal-field-grid">
 
-                    <Field label="Código de matrícula" icon={<Hash size={13} />} error={fieldErrors.code}>
+                    <Field
+                      label="Código de matrícula"
+                      icon={<Hash size={13} />}
+                      required
+                      valid={Boolean(studentForm.code.trim()) && studentForm.code.trim().length <= 20}
+                      error={fieldErrors.code}
+                    >
 
-                      <input style={inputStyle} required data-autofocus maxLength={20} value={studentForm.code} onChange={(e) => setStudentField('code', e.target.value)} placeholder="2026-010001" />
-
-                    </Field>
-
-                    <Field label="Documento de identidad (DNI)" icon={<FileText size={13} />} error={fieldErrors.documentId}>
-
-                      <input style={inputStyle} maxLength={20} value={studentForm.documentId ?? ''} onChange={(e) => setStudentField('documentId', e.target.value)} placeholder="Ej. 71234567" inputMode="numeric" />
-
-                    </Field>
-
-                    <Field label="Nombres" icon={<UserRound size={13} />} error={fieldErrors.firstName}>
-
-                      <input style={inputStyle} required maxLength={150} value={studentForm.firstName} onChange={(e) => setStudentField('firstName', e.target.value)} placeholder="Ej. María Fernanda" autoComplete="given-name" />
-
-                    </Field>
-
-                    <Field label="Apellidos" icon={<Users size={13} />} error={fieldErrors.lastName}>
-
-                      <input style={inputStyle} required maxLength={150} value={studentForm.lastName} onChange={(e) => setStudentField('lastName', e.target.value)} placeholder="Ej. Pérez Gómez" autoComplete="family-name" />
+                      <input
+                        style={inputStyle}
+                        required
+                        data-autofocus
+                        maxLength={20}
+                        value={studentForm.code}
+                        onChange={(e) => setStudentField('code', e.target.value)}
+                        onBlur={() => validateSingleStudentField('code')}
+                        placeholder="2026-010001"
+                      />
 
                     </Field>
 
-                    <Field label="Fecha de nacimiento" icon={<CalendarDays size={13} />} error={fieldErrors.birthDate}>
+                    <Field label="Documento de identidad (DNI)" icon={<FileText size={13} />} optional error={fieldErrors.documentId}>
+
+                      <input
+                        style={inputStyle}
+                        maxLength={20}
+                        value={studentForm.documentId ?? ''}
+                        onChange={(e) => setStudentField('documentId', e.target.value)}
+                        onBlur={() => validateSingleStudentField('documentId')}
+                        placeholder="Ej. 71234567"
+                        inputMode="numeric"
+                      />
+
+                    </Field>
+
+                    <Field
+                      label="Nombres"
+                      icon={<UserRound size={13} />}
+                      required
+                      valid={studentForm.firstName.trim().length >= 2}
+                      error={fieldErrors.firstName}
+                    >
+
+                      <input
+                        style={inputStyle}
+                        required
+                        maxLength={150}
+                        value={studentForm.firstName}
+                        onChange={(e) => setStudentField('firstName', e.target.value)}
+                        onBlur={() => validateSingleStudentField('firstName')}
+                        placeholder="Ej. María Fernanda"
+                        autoComplete="given-name"
+                      />
+
+                    </Field>
+
+                    <Field
+                      label="Apellidos"
+                      icon={<Users size={13} />}
+                      required
+                      valid={studentForm.lastName.trim().length >= 2}
+                      error={fieldErrors.lastName}
+                    >
+
+                      <input
+                        style={inputStyle}
+                        required
+                        maxLength={150}
+                        value={studentForm.lastName}
+                        onChange={(e) => setStudentField('lastName', e.target.value)}
+                        onBlur={() => validateSingleStudentField('lastName')}
+                        placeholder="Ej. Pérez Gómez"
+                        autoComplete="family-name"
+                      />
+
+                    </Field>
+
+                    <Field label="Fecha de nacimiento" icon={<CalendarDays size={13} />} optional error={fieldErrors.birthDate}>
 
                       <DatePicker style={inputStyle} ariaLabel="Fecha de nacimiento" max={new Date().toISOString().slice(0, 10)} value={studentForm.birthDate ?? ''} onChange={(next) => setStudentField('birthDate', next)} />
 
                     </Field>
 
-                    <Field label="Género" icon={<UserRound size={13} />} error={fieldErrors.gender}>
+                    <Field label="Género" icon={<UserRound size={13} />} optional error={fieldErrors.gender}>
 
                       <Select style={inputStyle} value={studentForm.gender ?? ''} onChange={(e) => setStudentField('gender', e.target.value)}>
 
-                        <option value="">—</option>
+                        <option value="">Seleccionar género</option>
 
                         {GENDERS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
 
@@ -1983,13 +2444,28 @@ export const StudentsPage: React.FC = () => {
                   <div className="modal-form-section">
                     <h5 className="modal-form-section__title">Contacto</h5>
                     <div className="modal-field-grid">
-                    <Field label="Correo institucional" icon={<Mail size={13} />} error={fieldErrors.email}>
+                    <Field
+                      label="Correo institucional"
+                      icon={<Mail size={13} />}
+                      optional
+                      valid={Boolean(studentForm.email?.trim() && EMAIL_PATTERN.test(studentForm.email.trim()))}
+                      error={fieldErrors.email}
+                    >
 
-                      <input style={inputStyle} type="email" maxLength={100} value={studentForm.email ?? ''} onChange={(e) => setStudentField('email', e.target.value)} placeholder="Ej. nombre@gestoracad.edu" autoComplete="email" />
+                      <input
+                        style={inputStyle}
+                        type="email"
+                        maxLength={100}
+                        value={studentForm.email ?? ''}
+                        onChange={(e) => setStudentField('email', e.target.value)}
+                        onBlur={() => validateSingleStudentField('email')}
+                        placeholder="Ej. nombre@gestoracad.edu"
+                        autoComplete="email"
+                      />
 
                     </Field>
 
-                    <Field label="Teléfono" icon={<Phone size={13} />} error={fieldErrors.phone}>
+                    <Field label="Teléfono" icon={<Phone size={13} />} optional error={fieldErrors.phone}>
 
                       <input style={inputStyle} type="tel" maxLength={25} value={studentForm.phone ?? ''} onChange={(e) => setStudentField('phone', e.target.value)} placeholder="Ej. +51 987 654 321" autoComplete="tel" />
 
@@ -1997,7 +2473,7 @@ export const StudentsPage: React.FC = () => {
 
                   </div>
 
-                  <Field label="Dirección" icon={<MapPin size={13} />} error={fieldErrors.address}>
+                  <Field label="Dirección" icon={<MapPin size={13} />} optional error={fieldErrors.address}>
 
                     <input style={inputStyle} maxLength={255} value={studentForm.address ?? ''} onChange={(e) => setStudentField('address', e.target.value)} placeholder="Ej. Av. Universitaria 1801, Lima" autoComplete="street-address" />
 
@@ -2018,7 +2494,7 @@ export const StudentsPage: React.FC = () => {
 
                   <div className="modal-field-grid">
 
-                    <Field label="Facultad" icon={<Building2 size={13} />} error={fieldErrors.faculty}>
+                    <Field label="Facultad" icon={<Building2 size={13} />} required valid={Boolean(studentForm.faculty?.trim())} error={fieldErrors.faculty}>
 
                       <Select
 
@@ -2050,7 +2526,7 @@ export const StudentsPage: React.FC = () => {
 
                     </Field>
 
-                    <Field label="Carrera / Escuela profesional" icon={<DegreeIcon size={13} />} error={fieldErrors.career}>
+                    <Field label="Carrera / Escuela profesional" icon={<DegreeIcon size={13} />} required valid={Boolean(studentForm.career?.trim())} error={fieldErrors.career}>
 
                       <Select
 
@@ -2062,19 +2538,11 @@ export const StudentsPage: React.FC = () => {
 
                         onChange={(e) => handleCareerChange(e.target.value)}
 
-                        disabled={catalogLoading || !studentForm.faculty}
+                        disabled={catalogLoading}
 
                       >
 
-                        <option value="">
-
-                          {studentForm.faculty
-
-                            ? '— Seleccione una carrera —'
-
-                            : 'Seleccione primero la facultad'}
-
-                        </option>
+                        <option value="">— Seleccione una carrera —</option>
 
                         {availableCareers.map((c) => (
 
@@ -2214,7 +2682,7 @@ export const StudentsPage: React.FC = () => {
                       ) : (
                         <>
                           <div className="modal-field-grid">
-                            <Field label="Usuario de acceso" icon={<UserRound size={13} />} error={fieldErrors.accountUsername} hint="Se usará para ingresar al portal.">
+                            <Field label="Usuario de acceso" icon={<UserRound size={13} />} required valid={accountForm.username.trim().length >= 3} error={fieldErrors.accountUsername} hint="Se usará para ingresar al portal.">
                               <input
                                 style={inputStyle}
                                 value={accountForm.username}
@@ -2223,7 +2691,7 @@ export const StudentsPage: React.FC = () => {
                                 autoComplete="username"
                               />
                             </Field>
-                            <Field label="Correo de la cuenta" icon={<Mail size={13} />} error={fieldErrors.accountEmail}>
+                            <Field label="Correo de la cuenta" icon={<Mail size={13} />} required valid={EMAIL_PATTERN.test(accountForm.email.trim())} error={fieldErrors.accountEmail}>
                               <input
                                 style={inputStyle}
                                 type="email"
@@ -2236,13 +2704,13 @@ export const StudentsPage: React.FC = () => {
                             <Field
                               label="Contraseña de acceso"
                               icon={<UserRound size={13} />}
+                              required
+                              valid={isPasswordSecure(accountForm.password)}
                               error={fieldErrors.accountPassword}
-                              hint="Mínimo 8 caracteres, mayúscula, minúscula, número y símbolo."
                             >
-                              <input
-                                style={inputStyle}
-                                type="password"
+                              <PasswordInput
                                 value={accountForm.password}
+                                showRules
                                 onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })}
                                 placeholder="Contraseña segura"
                                 autoComplete="new-password"
@@ -2333,11 +2801,27 @@ export const StudentsPage: React.FC = () => {
 
           icon={<Award size={20} color="var(--accent-amber)" />}
 
-          maxWidth="760px"
+          placement="right"
+
+          maxWidth="660px"
 
           onClose={() => setManageStudent(null)}
 
         >
+
+          {!canManageStudentRecord && (
+
+            <div className="readonly-banner" role="status">
+
+              <Badge variant="outline" size="sm">Solo lectura</Badge>
+
+              <span>No tienes permiso para editar este expediente. Puedes consultar la información registrada.</span>
+
+            </div>
+
+          )}
+
+
 
           {manageError && <div style={{ padding: '10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--status-down-bg)', color: 'var(--status-down)', fontSize: 'var(--text-sm)', marginBottom: '12px' }}>{manageError}</div>}
 
@@ -2552,6 +3036,176 @@ export const StudentsPage: React.FC = () => {
                 {admissions.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>Sin registros de ingreso.</p>}
 
               </div>
+
+            </div>
+
+          )}
+
+          <h4 style={{ margin: '22px 0 12px 0', fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+
+            <CreditCard size={16} color="var(--accent-emerald)" /> Pagos y obligaciones
+
+          </h4>
+
+          {paymentsError && <div className="form-error-banner">{paymentsError}</div>}
+
+          {paymentsLoading ? (
+
+            <LoadingSpinner message="Cargando pagos..." />
+
+          ) : (
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+
+              {canEdit && !paymentForm && (
+
+                <Button size="sm" leftIcon={<Plus size={15} />} onClick={() => openPaymentForm()}>
+
+                  Registrar pago
+
+                </Button>
+
+              )}
+
+              {paymentForm && (
+
+                <form onSubmit={handleSavePayment} className="form-panel">
+
+                  <div className="form-section">{paymentForm.id ? 'Editar pago' : 'Nuevo pago'}</div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '12px' }}>
+
+                    <Field label="Concepto">
+
+                      <input style={inputStyle} required value={paymentForm.concept ?? ''} onChange={(e) => setPaymentForm({ ...paymentForm, concept: e.target.value })} />
+
+                    </Field>
+
+                    <Field label="Monto">
+
+                      <input style={inputStyle} type="number" min={0.01} step={0.01} required value={paymentForm.amount ?? ''} onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value === '' ? 0 : Number(e.target.value) })} />
+
+                    </Field>
+
+                    <Field label="Vencimiento">
+
+                      <DatePicker style={inputStyle} ariaLabel="Fecha de vencimiento" value={paymentForm.dueDate ?? ''} onChange={(next) => setPaymentForm({ ...paymentForm, dueDate: next })} />
+
+                    </Field>
+
+                    <Field label="Estado">
+
+                      <Select style={inputStyle} value={paymentForm.status ?? 'PENDIENTE'} onChange={(e) => setPaymentForm({ ...paymentForm, status: e.target.value as PaymentDto['status'] })}>
+
+                        <option value="PENDIENTE">Pendiente</option>
+
+                        <option value="PAGADO">Pagado</option>
+
+                      </Select>
+
+                    </Field>
+
+                    <Field label="Método">
+
+                      <input style={inputStyle} value={paymentForm.method ?? ''} onChange={(e) => setPaymentForm({ ...paymentForm, method: e.target.value })} placeholder="Transferencia, efectivo..." />
+
+                    </Field>
+
+                    <Field label="Referencia">
+
+                      <input style={inputStyle} value={paymentForm.reference ?? ''} onChange={(e) => setPaymentForm({ ...paymentForm, reference: e.target.value })} />
+
+                    </Field>
+
+                  </div>
+
+                  {paymentFormError && <div className="form-error-banner">{paymentFormError}</div>}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+
+                    <Button type="button" variant="secondary" size="sm" onClick={() => setPaymentForm(null)}>Cancelar</Button>
+
+                    <Button type="submit" size="sm" isLoading={paymentSaving}>{paymentForm.id ? 'Actualizar' : 'Registrar'}</Button>
+
+                  </div>
+
+                </form>
+
+              )}
+
+              {payments.length === 0 ? (
+
+                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>Sin pagos registrados.</p>
+
+              ) : (
+
+                payments.map((payment) => (
+
+                  <div key={payment.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '10px 14px', backgroundColor: 'var(--bg-surface-elevated)', borderRadius: 'var(--radius-md)' }}>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+
+                      <CreditCard size={18} color="var(--accent-emerald)" />
+
+                      <div style={{ minWidth: 0 }}>
+
+                        <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--text-main)' }}>
+
+                          {payment.concept} · S/ {Number(payment.amount).toFixed(2)}
+
+                        </div>
+
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+
+                          Vence {payment.dueDate}
+
+                          {payment.periodCode ? ` · ${payment.periodCode}` : ''}
+
+                          {payment.method ? ` · ${payment.method}` : ''}
+
+                          {payment.reference ? ` · ${payment.reference}` : ''}
+
+                        </div>
+
+                      </div>
+
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '0 0 auto' }}>
+
+                      <Badge variant={payment.status === 'PAGADO' ? 'success' : payment.overdue ? 'danger' : 'warning'} size="sm">
+
+                        {payment.status === 'PAGADO' ? 'Pagado' : payment.overdue ? 'Vencido' : 'Pendiente'}
+
+                      </Badge>
+
+                      {canEdit && (
+
+                        <button type="button" className="ghost-btn primary" onClick={() => openPaymentForm(payment)}>
+
+                          <Pencil size={13} /> Editar
+
+                        </button>
+
+                      )}
+
+                      {canEdit && (
+
+                        <button type="button" className="ghost-btn danger" onClick={() => handleDeletePayment(payment)}>
+
+                          <Trash2 size={13} /> Eliminar
+
+                        </button>
+
+                      )}
+
+                    </div>
+
+                  </div>
+
+                ))
+
+              )}
 
             </div>
 

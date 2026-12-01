@@ -38,6 +38,8 @@ public class MapeadorJustificacionAsistencia {
         dto.setResolvedBy(entity.getResolvedBy());
         dto.setResolvedAt(entity.getResolvedAt());
         dto.setCreatedAt(entity.getCreatedAt());
+        dto.setAttachmentName(entity.getAttachmentName());
+        dto.setAttachmentSize(entity.getAttachmentSize());
         return dto;
     }
 }

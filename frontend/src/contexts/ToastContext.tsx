@@ -3,9 +3,15 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 
 export type ToastVariant = 'success' | 'error' | 'info' | 'warning';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
 export interface ToastOptions {
   title?: string;
   duration?: number;
+  action?: ToastAction;
 }
 
 interface Toast {
@@ -14,6 +20,7 @@ interface Toast {
   variant: ToastVariant;
   title?: string;
   duration: number;
+  action?: ToastAction;
 }
 
 interface ToastContextType {
@@ -52,7 +59,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message,
         variant,
         title: options.title,
-        duration: options.duration ?? 4500,
+        duration: options.duration ?? (options.action ? 6500 : 4500),
+        action: options.action,
       };
 
       setToasts((current) => {
@@ -100,6 +108,18 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               <div className="toast__body">
                 <div className="toast__title">{toast.title ?? config.label}</div>
                 <div className="toast__message">{toast.message}</div>
+                {toast.action && (
+                  <button
+                    type="button"
+                    className="toast__action"
+                    onClick={() => {
+                      dismiss(toast.id);
+                      void toast.action?.onClick();
+                    }}
+                  >
+                    {toast.action.label}
+                  </button>
+                )}
               </div>
               <button
                 type="button"

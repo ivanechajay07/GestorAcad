@@ -16,6 +16,8 @@ public class DtoRespuestaLogin {
     private DtoRespuestaUsuario user;
     private Set<String> roles;
     private Set<String> permissions;
+    private Boolean mfaRequired;
+    private String mfaToken;
 
     public DtoRespuestaLogin() {
     }
@@ -82,5 +84,21 @@ public class DtoRespuestaLogin {
 
     public void setPermissions(Set<String> permissions) {
         this.permissions = permissions;
+    }
+
+    public Boolean getMfaRequired() {
+        return mfaRequired;
+    }
+
+    public void setMfaRequired(Boolean mfaRequired) {
+        this.mfaRequired = mfaRequired;
+    }
+
+    public String getMfaToken() {
+        return mfaToken;
+    }
+
+    public void setMfaToken(String mfaToken) {
+        this.mfaToken = mfaToken;
     }
 }

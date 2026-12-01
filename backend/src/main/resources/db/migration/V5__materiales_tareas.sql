@@ -1,0 +1,65 @@
+-- Materiales, tareas y entregas por sección.
+CREATE TABLE tb_materiales (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    seccion_id BIGINT NOT NULL,
+    titulo VARCHAR(150) NOT NULL,
+    descripcion VARCHAR(1000) NULL,
+    enlace VARCHAR(500) NULL,
+    publicado_por VARCHAR(100) NOT NULL,
+    fecha_publicacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    created_by VARCHAR(100) NOT NULL DEFAULT 'SISTEMA',
+    updated_by VARCHAR(100) NULL,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (id),
+    KEY idx_materiales_seccion (seccion_id, is_active, fecha_publicacion),
+    CONSTRAINT fk_materiales_seccion FOREIGN KEY (seccion_id) REFERENCES tb_secciones (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Materiales y enlaces de una sección';
+
+CREATE TABLE tb_tareas (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    seccion_id BIGINT NOT NULL,
+    titulo VARCHAR(150) NOT NULL,
+    instrucciones VARCHAR(1500) NOT NULL,
+    fecha_limite DATE NOT NULL,
+    puntaje_maximo DECIMAL(5,2) NOT NULL DEFAULT 20.00,
+    publicado_por VARCHAR(100) NOT NULL,
+    fecha_publicacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    created_by VARCHAR(100) NOT NULL DEFAULT 'SISTEMA',
+    updated_by VARCHAR(100) NULL,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (id),
+    KEY idx_tareas_seccion (seccion_id, is_active, fecha_limite),
+    CONSTRAINT fk_tareas_seccion FOREIGN KEY (seccion_id) REFERENCES tb_secciones (id) ON DELETE CASCADE,
+    CONSTRAINT chk_tarea_puntaje CHECK (puntaje_maximo > 0 AND puntaje_maximo <= 20)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Tareas evaluables de una sección';
+
+CREATE TABLE tb_entregas_tarea (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    tarea_id BIGINT NOT NULL,
+    estudiante_id BIGINT NOT NULL,
+    contenido VARCHAR(2000) NULL,
+    enlace VARCHAR(500) NULL,
+    fecha_entrega TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    nota DECIMAL(5,2) NULL,
+    retroalimentacion VARCHAR(1000) NULL,
+    calificado_por VARCHAR(100) NULL,
+    fecha_calificacion TIMESTAMP NULL DEFAULT NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    created_by VARCHAR(100) NOT NULL DEFAULT 'SISTEMA',
+    updated_by VARCHAR(100) NULL,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_entrega_tarea_estudiante (tarea_id, estudiante_id),
+    KEY idx_entregas_estudiante (estudiante_id, is_active),
+    CONSTRAINT fk_entregas_tarea FOREIGN KEY (tarea_id) REFERENCES tb_tareas (id) ON DELETE CASCADE,
+    CONSTRAINT fk_entregas_estudiante FOREIGN KEY (estudiante_id) REFERENCES tb_estudiantes (id) ON DELETE CASCADE,
+    CONSTRAINT chk_entrega_nota CHECK (nota IS NULL OR (nota >= 0 AND nota <= 20))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Entregas de tareas por estudiante';

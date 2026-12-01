@@ -8,10 +8,15 @@ import type { AppNotification } from '../services/notificationService';
 
 const mocks = vi.hoisted(() => ({
   useNotifications: vi.fn(),
+  usePersistentNotifications: vi.fn(),
 }));
 
 vi.mock('../hooks/useNotifications', () => ({
   useNotifications: mocks.useNotifications,
+}));
+
+vi.mock('../hooks/usePersistentNotifications', () => ({
+  usePersistentNotifications: mocks.usePersistentNotifications,
 }));
 
 const notifications: AppNotification[] = [
@@ -54,6 +59,15 @@ describe('NotificationBell', () => {
       reload: vi.fn(),
       markAsRead: vi.fn(),
       markAllAsRead: vi.fn(),
+    });
+    mocks.usePersistentNotifications.mockReturnValue({
+      notifications: [],
+      loading: false,
+      error: null,
+      unreadCount: 0,
+      reload: vi.fn(),
+      markRead: vi.fn(),
+      markAllRead: vi.fn(),
     });
   });
 

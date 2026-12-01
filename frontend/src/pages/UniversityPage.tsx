@@ -1,8 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Select } from '../components/ui/Select';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import {
+  DataTable,
+  type ActiveFilterChip,
+  type DataTableColumn,
+  type DataTableSort,
+} from '../components/ui/DataTable';
+import { FormField } from '../components/ui/FormField';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -10,7 +17,8 @@ import { DatePicker } from '../components/ui/DatePicker';
 import { SectionHeader } from '../components/ui/SectionHeader';
 import { EmptyState } from '../components/ui/EmptyState';
 import { FormSummary } from '../components/ui/FormSummary';
-import { formControlStyle, formLabelStyle } from '../components/ui/formStyles';
+import { Toolbar } from '../components/ui/Toolbar';
+import { formControlStyle } from '../components/ui/formStyles';
 import { getApiErrorMessage } from '../utils/apiErrors';
 import { useAuth } from '../contexts/AuthContext';
 import { useConfirm } from '../contexts/ConfirmContext';
@@ -53,6 +61,7 @@ import {
   RefreshCw,
   Save,
   School,
+  Search,
   Settings2,
   ShieldCheck,
   Trash2,
@@ -63,8 +72,9 @@ import {
 
 type TabKey = 'general' | 'campuses' | 'faculties' | 'careers' | 'authorities' | 'parameters';
 
+const UNIVERSITY_TAB_KEYS: TabKey[] = ['general', 'campuses', 'faculties', 'careers', 'authorities', 'parameters'];
+
 const inputStyle = formControlStyle;
-const labelStyle = formLabelStyle;
 
 const humanize = (value?: string): string =>
   value
@@ -97,17 +107,25 @@ const Field: React.FC<{
   label: string;
   children: React.ReactNode;
   hint?: string;
+  error?: string;
+  required?: boolean;
+  optional?: boolean;
+  valid?: boolean;
   icon?: React.ReactNode;
   className?: string;
-}> = ({ label, children, hint, icon, className = '' }) => (
-  <label className={`field ${className}`.trim()}>
-    <span className="field-label">
-      {icon && <span className="field-label__icon" aria-hidden="true">{icon}</span>}
-      {label}
-    </span>
+}> = ({ label, children, hint, error, required, optional, valid, icon, className = '' }) => (
+  <FormField
+    label={label}
+    hint={hint}
+    error={error}
+    required={required}
+    optional={optional}
+    valid={valid}
+    icon={icon}
+    className={className}
+  >
     {children}
-    {hint && <span className="field-hint">{hint}</span>}
-  </label>
+  </FormField>
 );
 
 const FormError: React.FC<{ message: string | null }> = ({ message }) =>
@@ -140,12 +158,14 @@ export const UniversityPage: React.FC = () => {
     code: '',
     campusType: 'CAMPUS',
   });
+  const [campusSnapshot, setCampusSnapshot] = useState('');
 
   const [facultyModal, setFacultyModal] = useState(false);
   const [facultyForm, setFacultyForm] = useState<FacultyDto>({
     name: '',
     description: '',
   });
+  const [facultySnapshot, setFacultySnapshot] = useState('');
 
   const [careerModal, setCareerModal] = useState(false);
   const [careerForm, setCareerForm] = useState<CareerDto>({
@@ -153,7 +173,10 @@ export const UniversityPage: React.FC = () => {
     description: '',
     facultyId: 0,
   });
+  const [careerSnapshot, setCareerSnapshot] = useState('');
   const [careerFilter, setCareerFilter] = useState<'ALL' | number>('ALL');
+  const [careerQuery, setCareerQuery] = useState('');
+  const [careerSort, setCareerSort] = useState<DataTableSort | null>({ key: 'name', direction: 'asc' });
 
   const [authorityModal, setAuthorityModal] = useState(false);
   const [authorityForm, setAuthorityForm] = useState<AuthorityDto>({
@@ -161,6 +184,7 @@ export const UniversityPage: React.FC = () => {
     firstName: '',
     lastName: '',
   });
+  const [authoritySnapshot, setAuthoritySnapshot] = useState('');
 
   const [parameterModal, setParameterModal] = useState(false);
   const [parameterForm, setParameterForm] = useState<SystemParameterDto>({
@@ -169,6 +193,10 @@ export const UniversityPage: React.FC = () => {
     valueType: 'STRING',
     module: 'SISTEMA',
   });
+  const [parameterSnapshot, setParameterSnapshot] = useState('');
+  const [parameterQuery, setParameterQuery] = useState('');
+  const [parameterModuleFilter, setParameterModuleFilter] = useState('ALL');
+  const [parameterSort, setParameterSort] = useState<DataTableSort | null>({ key: 'key', direction: 'asc' });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -253,14 +281,14 @@ export const UniversityPage: React.FC = () => {
   /* ------------------------------- Sedes ------------------------------- */
   const openCampusModal = (campus?: CampusDto) => {
     setFormError(null);
-    setCampusForm(
-      campus ?? {
-        name: '',
-        code: '',
-        campusType: 'CAMPUS',
-        universityId: university?.id,
-      }
-    );
+    const next = campus ?? {
+      name: '',
+      code: '',
+      campusType: 'CAMPUS',
+      universityId: university?.id,
+    };
+    setCampusForm(next);
+    setCampusSnapshot(JSON.stringify(next));
     setCampusModal(true);
   };
 
@@ -307,7 +335,9 @@ export const UniversityPage: React.FC = () => {
   /* ---------------------------- Facultades ---------------------------- */
   const openFacultyModal = (faculty?: FacultyDto) => {
     setFormError(null);
-    setFacultyForm(faculty ?? { name: '', description: '' });
+    const next = faculty ?? { name: '', description: '' };
+    setFacultyForm(next);
+    setFacultySnapshot(JSON.stringify(next));
     setFacultyModal(true);
   };
 
@@ -358,13 +388,13 @@ export const UniversityPage: React.FC = () => {
   /* ------------------------------ Carreras ----------------------------- */
   const openCareerModal = (career?: CareerDto) => {
     setFormError(null);
-    setCareerForm(
-      career ?? {
-        name: '',
-        description: '',
-        facultyId: typeof careerFilter === 'number' ? careerFilter : faculties[0]?.id ?? 0,
-      }
-    );
+    const next = career ?? {
+      name: '',
+      description: '',
+      facultyId: typeof careerFilter === 'number' ? careerFilter : faculties[0]?.id ?? 0,
+    };
+    setCareerForm(next);
+    setCareerSnapshot(JSON.stringify(next));
     setCareerModal(true);
   };
 
@@ -422,7 +452,9 @@ export const UniversityPage: React.FC = () => {
   /* ---------------------------- Autoridades ---------------------------- */
   const openAuthorityModal = (authority?: AuthorityDto) => {
     setFormError(null);
-    setAuthorityForm(authority ?? { position: '', firstName: '', lastName: '', universityId: university?.id });
+    const next = authority ?? { position: '', firstName: '', lastName: '', universityId: university?.id };
+    setAuthorityForm(next);
+    setAuthoritySnapshot(JSON.stringify(next));
     setAuthorityModal(true);
   };
 
@@ -469,7 +501,9 @@ export const UniversityPage: React.FC = () => {
   /* ----------------------------- Parámetros ---------------------------- */
   const openParameterModal = (parameter?: SystemParameterDto) => {
     setFormError(null);
-    setParameterForm(parameter ?? { key: '', value: '', valueType: 'STRING', module: 'SISTEMA' });
+    const next = parameter ?? { key: '', value: '', valueType: 'STRING', module: 'SISTEMA' };
+    setParameterForm(next);
+    setParameterSnapshot(JSON.stringify(next));
     setParameterModal(true);
   };
 
@@ -512,9 +546,109 @@ export const UniversityPage: React.FC = () => {
     }
   };
 
-  const visibleCareers = careerFilter === 'ALL'
-    ? careers
-    : careers.filter((c) => c.facultyId === careerFilter);
+  const visibleCareers = useMemo(() => {
+    const term = careerQuery.trim().toLocaleLowerCase();
+    const list = careers.filter((c) => {
+      if (careerFilter !== 'ALL' && c.facultyId !== careerFilter) return false;
+      if (!term) return true;
+      return `${c.name} ${c.facultyName ?? ''} ${c.description ?? ''}`.toLocaleLowerCase().includes(term);
+    });
+    const activeCareerSort = careerSort ?? { key: 'name', direction: 'asc' };
+    const factor = activeCareerSort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (activeCareerSort.key) {
+        case 'facultyName':
+          return (a.facultyName ?? '').localeCompare(b.facultyName ?? '', 'es') * factor;
+        case 'studentCount':
+          return ((a.studentCount ?? 0) - (b.studentCount ?? 0)) * factor;
+        case 'active':
+          return ((a.active === false ? 0 : 1) - (b.active === false ? 0 : 1)) * factor;
+        case 'name':
+        default:
+          return a.name.localeCompare(b.name, 'es') * factor;
+      }
+    });
+  }, [careers, careerFilter, careerQuery, careerSort]);
+
+  const careerActiveFilters = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (careerQuery.trim()) {
+      chips.push({
+        key: 'query',
+        label: 'Búsqueda',
+        value: careerQuery.trim(),
+        onRemove: () => setCareerQuery(''),
+      });
+    }
+    if (careerFilter !== 'ALL') {
+      const facultyName = faculties.find((f) => f.id === careerFilter)?.name ?? `Facultad #${careerFilter}`;
+      chips.push({
+        key: 'faculty',
+        label: 'Facultad',
+        value: facultyName,
+        onRemove: () => setCareerFilter('ALL'),
+      });
+    }
+    return chips;
+  }, [careerQuery, careerFilter, faculties]);
+
+  const parameterModules = useMemo(
+    () => Array.from(new Set(parameters.map((p) => p.module))).sort((a, b) => a.localeCompare(b, 'es')),
+    [parameters],
+  );
+
+  const visibleParameters = useMemo(() => {
+    const term = parameterQuery.trim().toLocaleLowerCase();
+    const list = parameters.filter((p) => {
+      if (parameterModuleFilter !== 'ALL' && p.module !== parameterModuleFilter) return false;
+      if (!term) return true;
+      return `${p.key} ${p.value} ${p.module} ${p.description ?? ''}`.toLocaleLowerCase().includes(term);
+    });
+    const activeParamSort = parameterSort ?? { key: 'key', direction: 'asc' };
+    const factor = activeParamSort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (activeParamSort.key) {
+        case 'value':
+          return a.value.localeCompare(b.value, 'es') * factor;
+        case 'module':
+          return a.module.localeCompare(b.module, 'es') * factor;
+        case 'valueType':
+          return a.valueType.localeCompare(b.valueType, 'es') * factor;
+        case 'active':
+          return ((a.active === false ? 0 : 1) - (b.active === false ? 0 : 1)) * factor;
+        case 'key':
+        default:
+          return a.key.localeCompare(b.key, 'es') * factor;
+      }
+    });
+  }, [parameters, parameterQuery, parameterModuleFilter, parameterSort]);
+
+  const parameterActiveFilters = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (parameterQuery.trim()) {
+      chips.push({
+        key: 'query',
+        label: 'Búsqueda',
+        value: parameterQuery.trim(),
+        onRemove: () => setParameterQuery(''),
+      });
+    }
+    if (parameterModuleFilter !== 'ALL') {
+      chips.push({
+        key: 'module',
+        label: 'Módulo',
+        value: humanize(parameterModuleFilter),
+        onRemove: () => setParameterModuleFilter('ALL'),
+      });
+    }
+    return chips;
+  }, [parameterQuery, parameterModuleFilter]);
+
+  const campusDirty = campusModal && JSON.stringify(campusForm) !== campusSnapshot;
+  const facultyDirty = facultyModal && JSON.stringify(facultyForm) !== facultySnapshot;
+  const careerDirty = careerModal && JSON.stringify(careerForm) !== careerSnapshot;
+  const authorityDirty = authorityModal && JSON.stringify(authorityForm) !== authoritySnapshot;
+  const parameterDirty = parameterModal && JSON.stringify(parameterForm) !== parameterSnapshot;
 
   const campusProgressFields = [
     campusForm.name,
@@ -526,12 +660,34 @@ export const UniversityPage: React.FC = () => {
   const campusProgress = Math.round((campusProgressFields / 5) * 100);
   const campusTypeLabel = CAMPUS_TYPES.find((type) => type.value === campusForm.campusType)?.label ?? 'Campus';
 
+  const visibleTabs = UNIVERSITY_TAB_KEYS.filter(
+    (key) => key !== 'parameters' || hasPermission('PARAMETRO_VIEW')
+  );
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const index = visibleTabs.indexOf(activeTab);
+    if (index < 0) return;
+    let nextIndex = index;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % visibleTabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + visibleTabs.length) % visibleTabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = visibleTabs.length - 1;
+    else return;
+    event.preventDefault();
+    const nextTab = visibleTabs[nextIndex];
+    setActiveTab(nextTab);
+    document.getElementById(`university-tab-${nextTab}`)?.focus();
+  };
+
   const tabButton = (key: TabKey, label: string, icon: React.ReactNode) => (
     <button
       key={key}
       type="button"
       role="tab"
+      id={`university-tab-${key}`}
       aria-selected={activeTab === key}
+      aria-controls={`university-panel-${key}`}
+      tabIndex={activeTab === key ? 0 : -1}
       onClick={() => setActiveTab(key)}
       className={`tab${activeTab === key ? ' active' : ''}`}
     >
@@ -567,7 +723,7 @@ export const UniversityPage: React.FC = () => {
 
       {/* Navegación por Pestañas */}
       <div className="tabs-bar">
-        <div className="tabs-nav" role="tablist" aria-label="Secciones del módulo universidad">
+        <div className="tabs-nav" role="tablist" aria-label="Secciones del módulo universidad" onKeyDown={handleTabKeyDown}>
           {tabButton('general', 'Información General', <Building2 size={15} />)}
           {tabButton('campuses', 'Sedes & Campus', <MapPin size={15} />)}
           {tabButton('faculties', 'Facultades', <School size={15} />)}
@@ -581,6 +737,12 @@ export const UniversityPage: React.FC = () => {
         <LoadingSpinner message="Consultando módulo universidad en la base de datos..." />
       ) : (
         <>
+          <div
+            id={`university-panel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`university-tab-${activeTab}`}
+            tabIndex={0}
+          >
           {/* ---------------------- Información General ---------------------- */}
           {activeTab === 'general' && (
             <form onSubmit={handleSaveUniversity} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
@@ -932,10 +1094,20 @@ export const UniversityPage: React.FC = () => {
                   ) : undefined
                 }
               />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '14px' }}>
-                <label style={{ ...labelStyle, marginBottom: 0 }}>Filtrar por facultad</label>
+              <Toolbar>
+                <div className="search-box">
+                  <Search size={15} color="var(--text-muted)" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={careerQuery}
+                    onChange={(e) => setCareerQuery(e.target.value)}
+                    placeholder="Buscar carrera o facultad..."
+                    aria-label="Buscar carreras"
+                  />
+                </div>
                 <Select
-                  style={{ ...inputStyle, maxWidth: '320px' }}
+                  style={{ ...inputStyle, width: 'auto', maxWidth: '320px' }}
+                  aria-label="Filtrar por facultad"
                   value={careerFilter}
                   onChange={(e) => setCareerFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
                 >
@@ -949,74 +1121,106 @@ export const UniversityPage: React.FC = () => {
                     Registra una facultad antes de crear carreras.
                   </span>
                 )}
-              </div>
+              </Toolbar>
 
-              <div className="data-table-wrap">
-                <table className="data-table data-table--stack">
-                  <colgroup>
-                  <col style={{ width: '30%' }} />
-                  <col style={{ width: '38%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '12%' }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th>Carrera</th>
-                      <th>Facultad</th>
-                      <th>Estudiantes</th>
-                      <th>Estado</th>
-                      <th style={{ textAlign: 'center' }}>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleCareers.map((c) => (
-                      <tr key={c.id}>
-                        <td className="cell-strong">
-                          {c.name}
-                          {c.description && (
-                            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)', fontWeight: 400 }}>
-                              {c.description}
-                            </div>
+              <DataTable
+                rows={visibleCareers}
+                rowKey={(c) => c.id ?? c.name}
+                sort={careerSort}
+                onSortChange={setCareerSort}
+                onRowClick={hasPermission('CARRERA_EDIT') ? (c) => openCareerModal(c) : undefined}
+                activeFilters={careerActiveFilters}
+                onClearAllFilters={() => {
+                  setCareerQuery('');
+                  setCareerFilter('ALL');
+                }}
+                emptyIcon={<BookOpen size={22} />}
+                emptyTitle={careers.length === 0 ? 'No hay carreras registradas' : 'Sin carreras con los filtros actuales'}
+                emptyDescription={
+                  careers.length === 0
+                    ? 'Registra una carrera profesional adscrita a una facultad.'
+                    : 'Prueba ajustando la búsqueda o la facultad seleccionada.'
+                }
+                emptyAction={
+                  careerActiveFilters.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setCareerQuery('');
+                        setCareerFilter('ALL');
+                      }}
+                    >
+                      Limpiar filtros
+                    </Button>
+                  ) : undefined
+                }
+                columns={[
+                  {
+                    key: 'name',
+                    label: 'Carrera',
+                    sortable: true,
+                    sortBy: 'name',
+                    className: 'cell-strong',
+                    render: (c) => (
+                      <>
+                        {c.name}
+                        {c.description && (
+                          <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)', fontWeight: 400 }}>
+                            {c.description}
+                          </div>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'facultyName',
+                    label: 'Facultad',
+                    sortable: true,
+                    sortBy: 'facultyName',
+                    render: (c) => c.facultyName ?? '—',
+                  },
+                  {
+                    key: 'studentCount',
+                    label: 'Estudiantes',
+                    sortable: true,
+                    sortBy: 'studentCount',
+                    render: (c) => <Badge variant="role" size="sm">{c.studentCount ?? 0}</Badge>,
+                  },
+                  {
+                    key: 'active',
+                    label: 'Estado',
+                    sortable: true,
+                    sortBy: 'active',
+                    render: (c) => (
+                      <Badge variant={c.active === false ? 'danger' : 'success'} size="sm" dot>
+                        {c.active === false ? 'Inactiva' : 'Activa'}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    label: 'Acciones',
+                    align: 'center',
+                    render: (c) => (
+                      (hasPermission('CARRERA_EDIT') || hasPermission('CARRERA_DELETE')) ? (
+                        <div className="action-group">
+                          {hasPermission('CARRERA_EDIT') && (
+                            <button type="button" className="action-btn primary" title="Editar" aria-label="Editar" onClick={() => openCareerModal(c)}>
+                              <Pencil size={15} />
+                            </button>
                           )}
-                        </td>
-                        <td>{c.facultyName ?? '—'}</td>
-                        <td><Badge variant="role" size="sm">{c.studentCount ?? 0}</Badge></td>
-                        <td>
-                          <Badge variant={c.active === false ? 'danger' : 'success'} size="sm" dot>
-                            {c.active === false ? 'Inactiva' : 'Activa'}
-                          </Badge>
-                        </td>
-                        <td>
-                          {(hasPermission('CARRERA_EDIT') || hasPermission('CARRERA_DELETE')) && (
-                            <div className="action-group">
-                              {hasPermission('CARRERA_EDIT') && (
-                                <button type="button" className="action-btn primary" title="Editar" aria-label="Editar" onClick={() => openCareerModal(c)}>
-                                  <Pencil size={15} />
-                                </button>
-                              )}
-                              {hasPermission('CARRERA_DELETE') && c.active !== false && (
-                                <button type="button" className="action-btn danger" title="Desactivar" aria-label="Desactivar" onClick={() => handleDeleteCareer(c)}>
-                                  <Trash2 size={15} />
-                                </button>
-                              )}
-                            </div>
+                          {hasPermission('CARRERA_DELETE') && c.active !== false && (
+                            <button type="button" className="action-btn danger" title="Desactivar" aria-label="Desactivar" onClick={() => handleDeleteCareer(c)}>
+                              <Trash2 size={15} />
+                            </button>
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                    {visibleCareers.length === 0 && (
-                      <tr>
-                        <td colSpan={5} style={{ color: 'var(--text-muted)' }}>
-                          {careers.length === 0
-                            ? 'No hay carreras registradas.'
-                            : 'No hay carreras para la facultad seleccionada.'}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                      ) : null
+                    ),
+                  },
+                ] satisfies DataTableColumn<CareerDto>[]}
+              />
             </Card>
           )}
 
@@ -1106,67 +1310,143 @@ export const UniversityPage: React.FC = () => {
                   ) : undefined
                 }
               />
-              <div className="data-table-wrap">
-                <table className="data-table data-table--stack table--parameters">
-                  <colgroup>
-                    <col style={{ width: '34%' }} />
-                    <col style={{ width: '16%' }} />
-                    <col style={{ width: '14%' }} />
-                    <col style={{ width: '12%' }} />
-                    <col style={{ width: '12%' }} />
-                    <col style={{ width: '12%' }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th>Clave</th>
-                      <th>Valor</th>
-                      <th>Módulo</th>
-                      <th>Tipo</th>
-                      <th>Estado</th>
-                      <th style={{ textAlign: 'center' }}>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {parameters.map((p) => (
-                      <tr key={p.id}>
-                        <td className="cell-strong">
-                          <div className="parameter-key">
-                            <code>{p.key}</code>
-                            <small title={p.description || undefined}>{p.description || 'Sin descripción'}</small>
-                          </div>
-                        </td>
-                        <td><span className="parameter-value">{p.value}</span></td>
-                        <td><Badge variant="outline" size="sm">{humanize(p.module)}</Badge></td>
-                        <td><span className="parameter-type">{VALUE_TYPE_LABELS[p.valueType] ?? humanize(p.valueType)}</span></td>
-                        <td>
-                          <Badge variant={p.active === false ? 'danger' : 'success'} size="sm" dot>{p.active === false ? 'Inactivo' : 'Activo'}</Badge>
-                        </td>
-                        <td>
-                          {canManageParameter && (
-                            <div className="action-group">
-                              <button type="button" className="action-btn primary" title="Editar" aria-label="Editar" onClick={() => openParameterModal(p)}>
-                                <Pencil size={15} />
-                              </button>
-                              {p.active !== false && (
-                                <button type="button" className="action-btn danger" title="Desactivar" aria-label="Desactivar" onClick={() => handleDeleteParameter(p)}>
-                                  <Trash2 size={15} />
-                                </button>
-                              )}
-                            </div>
+              <Toolbar>
+                <div className="search-box">
+                  <Search size={15} color="var(--text-muted)" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={parameterQuery}
+                    onChange={(e) => setParameterQuery(e.target.value)}
+                    placeholder="Buscar clave, valor o descripción..."
+                    aria-label="Buscar parámetros"
+                  />
+                </div>
+                <Select
+                  style={{ ...inputStyle, width: 'auto' }}
+                  aria-label="Filtrar parámetros por módulo"
+                  value={parameterModuleFilter}
+                  onChange={(e) => setParameterModuleFilter(e.target.value)}
+                >
+                  <option value="ALL">Todos los módulos</option>
+                  {parameterModules.map((moduleName) => (
+                    <option key={moduleName} value={moduleName}>{humanize(moduleName)}</option>
+                  ))}
+                </Select>
+              </Toolbar>
+
+              <DataTable
+                rows={visibleParameters}
+                rowKey={(p) => p.id ?? p.key}
+                tableClassName="data-table data-table--stack table--parameters"
+                sort={parameterSort}
+                onSortChange={setParameterSort}
+                onRowClick={canManageParameter ? (p) => openParameterModal(p) : undefined}
+                activeFilters={parameterActiveFilters}
+                onClearAllFilters={() => {
+                  setParameterQuery('');
+                  setParameterModuleFilter('ALL');
+                }}
+                emptyIcon={<Settings2 size={22} />}
+                emptyTitle={parameters.length === 0 ? 'No hay parámetros registrados' : 'Sin parámetros para los filtros actuales'}
+                emptyDescription={
+                  parameters.length === 0
+                    ? 'Registra claves globales para ajustar el comportamiento del sistema.'
+                    : 'Prueba ajustando la búsqueda o el módulo.'
+                }
+                emptyAction={
+                  parameterActiveFilters.length > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setParameterQuery('');
+                        setParameterModuleFilter('ALL');
+                      }}
+                    >
+                      Limpiar filtros
+                    </Button>
+                  ) : undefined
+                }
+                columns={[
+                  {
+                    key: 'key',
+                    label: 'Clave',
+                    sortable: true,
+                    sortBy: 'key',
+                    className: 'cell-strong',
+                    render: (p) => (
+                      <div className="parameter-key">
+                        <code>{p.key}</code>
+                        <small title={p.description || undefined}>{p.description || 'Sin descripción'}</small>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'value',
+                    label: 'Valor',
+                    sortable: true,
+                    sortBy: 'value',
+                    render: (p) => <span className="parameter-value">{p.value}</span>,
+                  },
+                  {
+                    key: 'module',
+                    label: 'Módulo',
+                    sortable: true,
+                    sortBy: 'module',
+                    render: (p) => <Badge variant="outline" size="sm">{humanize(p.module)}</Badge>,
+                  },
+                  {
+                    key: 'valueType',
+                    label: 'Tipo',
+                    sortable: true,
+                    sortBy: 'valueType',
+                    render: (p) => <span className="parameter-type">{VALUE_TYPE_LABELS[p.valueType] ?? humanize(p.valueType)}</span>,
+                  },
+                  {
+                    key: 'active',
+                    label: 'Estado',
+                    sortable: true,
+                    sortBy: 'active',
+                    render: (p) => (
+                      <Badge variant={p.active === false ? 'danger' : 'success'} size="sm" dot>
+                        {p.active === false ? 'Inactivo' : 'Activo'}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    label: 'Acciones',
+                    align: 'center',
+                    render: (p) => (
+                      canManageParameter ? (
+                        <div className="action-group">
+                          <button type="button" className="action-btn primary" title="Editar" aria-label="Editar" onClick={() => openParameterModal(p)}>
+                            <Pencil size={15} />
+                          </button>
+                          {p.active !== false && (
+                            <button type="button" className="action-btn danger" title="Desactivar" aria-label="Desactivar" onClick={() => handleDeleteParameter(p)}>
+                              <Trash2 size={15} />
+                            </button>
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                    {parameters.length === 0 && (
-                      <tr>
-                        <td colSpan={6} style={{ color: 'var(--text-muted)' }}>No hay parámetros registrados.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                      ) : null
+                    ),
+                  },
+                ] satisfies DataTableColumn<SystemParameterDto>[]}
+              />
             </Card>
           )}
+          </div>
+
+          {UNIVERSITY_TAB_KEYS.filter((key) => key !== activeTab && (key !== 'parameters' || hasPermission('PARAMETRO_VIEW'))).map((key) => (
+            <div
+              key={key}
+              id={`university-panel-${key}`}
+              role="tabpanel"
+              aria-labelledby={`university-tab-${key}`}
+              hidden
+            />
+          ))}
         </>
       )}
 
@@ -1177,6 +1457,7 @@ export const UniversityPage: React.FC = () => {
           subtitle="Identifica la sede, registra su ubicación y describe su capacidad instalada."
           icon={<MapPin size={20} />}
           maxWidth="880px"
+          isDirty={campusDirty}
           onClose={() => setCampusModal(false)}
         >
           <FormError message={formError} />
@@ -1206,7 +1487,7 @@ export const UniversityPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="institution-grid">
-                  <Field className="field--span-2" label="Nombre de la sede" icon={<Building2 size={13} />} hint="Nombre visible en la oferta académica y los reportes.">
+                  <Field className="field--span-2" label="Nombre de la sede" icon={<Building2 size={13} />} required valid={campusForm.name.trim().length > 1} hint="Nombre visible en la oferta académica y los reportes.">
                     <input
                       style={inputStyle}
                       required
@@ -1217,7 +1498,7 @@ export const UniversityPage: React.FC = () => {
                       autoComplete="organization"
                     />
                   </Field>
-                  <Field label="Código" icon={<Hash size={13} />} hint="Máximo 20 caracteres; se guarda en mayúsculas.">
+                  <Field label="Código" icon={<Hash size={13} />} required valid={campusForm.code.trim().length > 1} hint="Máximo 20 caracteres; se guarda en mayúsculas.">
                     <input
                       style={{ ...inputStyle, textTransform: 'uppercase' }}
                       required
@@ -1227,7 +1508,7 @@ export const UniversityPage: React.FC = () => {
                       placeholder="Ej. SEDE-ATE"
                     />
                   </Field>
-                  <Field label="Tipo" icon={<Layers size={13} />}>
+                  <Field label="Tipo" icon={<Layers size={13} />} required valid={Boolean(campusForm.campusType)}>
                     <Select style={inputStyle} value={campusForm.campusType} onChange={(e) => setCampusForm({ ...campusForm, campusType: e.target.value })}>
                       {CAMPUS_TYPES.map((type) => (
                         <option key={type.value} value={type.value}>{type.label}</option>
@@ -1295,6 +1576,7 @@ export const UniversityPage: React.FC = () => {
           subtitle="Registra el cargo, los datos de contacto y el periodo de gestión."
           icon={<GraduationCap size={20} />}
           maxWidth="720px"
+          isDirty={authorityDirty}
           onClose={() => setAuthorityModal(false)}
         >
           <FormError message={formError} />
@@ -1313,18 +1595,18 @@ export const UniversityPage: React.FC = () => {
               progressLabel="5 campos clave"
             />
             <div className="form-section">Cargo y datos personales</div>
-            <Field label="Cargo" icon={<Briefcase size={13} />}>
+            <Field label="Cargo" icon={<Briefcase size={13} />} required valid={authorityForm.position.trim().length > 1}>
               <input style={inputStyle} required value={authorityForm.position} onChange={(e) => setAuthorityForm({ ...authorityForm, position: e.target.value })} placeholder="Ej. Rector(a)" />
             </Field>
             <div className="institution-grid">
-              <Field label="Nombres" icon={<UserRound size={13} />}>
+              <Field label="Nombres" icon={<UserRound size={13} />} required valid={authorityForm.firstName.trim().length > 1}>
                 <input style={inputStyle} required value={authorityForm.firstName} onChange={(e) => setAuthorityForm({ ...authorityForm, firstName: e.target.value })} placeholder="Ej. María Fernanda" autoComplete="given-name" />
               </Field>
-              <Field label="Apellidos" icon={<Users size={13} />}>
+              <Field label="Apellidos" icon={<Users size={13} />} required valid={authorityForm.lastName.trim().length > 1}>
                 <input style={inputStyle} required value={authorityForm.lastName} onChange={(e) => setAuthorityForm({ ...authorityForm, lastName: e.target.value })} placeholder="Ej. Pérez Gómez" autoComplete="family-name" />
               </Field>
             </div>
-            <Field label="Grado académico" icon={<GraduationCap size={13} />}>
+            <Field label="Grado académico" icon={<GraduationCap size={13} />} optional>
               <input style={inputStyle} value={authorityForm.academicDegree ?? ''} onChange={(e) => setAuthorityForm({ ...authorityForm, academicDegree: e.target.value })} placeholder="Ej. Doctora en Educación" />
             </Field>
 
@@ -1368,6 +1650,7 @@ export const UniversityPage: React.FC = () => {
           subtitle="Define una clave de configuración y el valor que consumirá el sistema."
           icon={<Settings2 size={20} />}
           maxWidth="720px"
+          isDirty={parameterDirty}
           onClose={() => setParameterModal(false)}
         >
           <FormError message={formError} />
@@ -1386,13 +1669,13 @@ export const UniversityPage: React.FC = () => {
             />
             <div className="form-section">Definición del parámetro</div>
             <div className="institution-grid">
-              <Field label="Clave" icon={<Key size={13} />} hint="Usa mayúsculas y guiones bajos. Ej. NOTA_MINIMA_APROBATORIA.">
+              <Field label="Clave" icon={<Key size={13} />} required valid={parameterForm.key.trim().length > 1} hint="Usa mayúsculas y guiones bajos. Ej. NOTA_MINIMA_APROBATORIA.">
                 <input style={inputStyle} required value={parameterForm.key} onChange={(e) => setParameterForm({ ...parameterForm, key: e.target.value })} placeholder="Ej. NOTA_MINIMA_APROBATORIA" />
               </Field>
-              <Field label="Valor" icon={<Type size={13} />}>
+              <Field label="Valor" icon={<Type size={13} />} required valid={parameterForm.value.trim().length > 0}>
                 <input style={inputStyle} required value={parameterForm.value} onChange={(e) => setParameterForm({ ...parameterForm, value: e.target.value })} placeholder="Ej. 11" />
               </Field>
-              <Field label="Tipo de valor" icon={<List size={13} />}>
+              <Field label="Tipo de valor" icon={<List size={13} />} required valid={Boolean(parameterForm.valueType)}>
                 <Select style={inputStyle} value={parameterForm.valueType} onChange={(e) => setParameterForm({ ...parameterForm, valueType: e.target.value })}>
                   <option value="STRING">Texto</option>
                   <option value="NUMBER">Número</option>
@@ -1400,13 +1683,13 @@ export const UniversityPage: React.FC = () => {
                   <option value="DATE">Fecha</option>
                 </Select>
               </Field>
-              <Field label="Módulo" icon={<Layers size={13} />}>
+              <Field label="Módulo" icon={<Layers size={13} />} required valid={parameterForm.module.trim().length > 1}>
                 <input style={inputStyle} required value={parameterForm.module} onChange={(e) => setParameterForm({ ...parameterForm, module: e.target.value })} placeholder="Ej. ACADEMICO" />
               </Field>
             </div>
 
             <div className="form-section">Documentación</div>
-            <Field label="Descripción" icon={<AlignLeft size={13} />} hint="Explica qué controla el parámetro y cómo afecta al sistema.">
+            <Field label="Descripción" icon={<AlignLeft size={13} />} optional hint="Explica qué controla el parámetro y cómo afecta al sistema.">
               <input style={inputStyle} value={parameterForm.description ?? ''} onChange={(e) => setParameterForm({ ...parameterForm, description: e.target.value })} placeholder="Ej. Nota mínima para aprobar una asignatura" />
             </Field>
             <div className="modal-form-footer">
@@ -1423,6 +1706,7 @@ export const UniversityPage: React.FC = () => {
           subtitle="Agrupa carreras y define la adscripción académica de estudiantes y docentes."
           icon={<School size={20} />}
           maxWidth="720px"
+          isDirty={facultyDirty}
           onClose={() => setFacultyModal(false)}
         >
           <FormError message={formError} />
@@ -1435,7 +1719,7 @@ export const UniversityPage: React.FC = () => {
               progressLabel="Nombre y descripción"
             />
             <div className="form-section">Datos de la facultad</div>
-            <Field label="Nombre de la facultad" icon={<School size={13} />}>
+            <Field label="Nombre de la facultad" icon={<School size={13} />} required valid={facultyForm.name.trim().length > 2}>
               <input
                 style={inputStyle}
                 required
@@ -1446,7 +1730,7 @@ export const UniversityPage: React.FC = () => {
                 autoComplete="organization"
               />
             </Field>
-            <Field label="Descripción" icon={<FileText size={13} />} hint="Resume las áreas académicas que agrupa esta facultad.">
+            <Field label="Descripción" icon={<FileText size={13} />} optional hint="Resume las áreas académicas que agrupa esta facultad.">
               <input
                 style={inputStyle}
                 maxLength={255}
@@ -1474,6 +1758,7 @@ export const UniversityPage: React.FC = () => {
           subtitle="Define el nombre, la facultad de adscripción y el alcance de la carrera."
           icon={<BookOpen size={20} />}
           maxWidth="720px"
+          isDirty={careerDirty}
           onClose={() => setCareerModal(false)}
         >
           <FormError message={formError} />
@@ -1486,7 +1771,7 @@ export const UniversityPage: React.FC = () => {
               progressLabel="Nombre, facultad y descripción"
             />
             <div className="form-section">Datos de la carrera</div>
-            <Field label="Nombre de la carrera" icon={<BookOpen size={13} />}>
+            <Field label="Nombre de la carrera" icon={<BookOpen size={13} />} required valid={careerForm.name.trim().length > 2}>
               <input
                 style={inputStyle}
                 required
@@ -1496,7 +1781,7 @@ export const UniversityPage: React.FC = () => {
                 onChange={(e) => setCareerForm({ ...careerForm, name: e.target.value })}
               />
             </Field>
-            <Field label="Facultad de adscripción" icon={<Building2 size={13} />}>
+            <Field label="Facultad de adscripción" icon={<Building2 size={13} />} required valid={Boolean(careerForm.facultyId)}>
               <Select
                 style={inputStyle}
                 required
@@ -1509,7 +1794,7 @@ export const UniversityPage: React.FC = () => {
                 ))}
               </Select>
             </Field>
-            <Field label="Descripción" icon={<FileText size={13} />} hint="Describe el perfil o alcance de la carrera.">
+            <Field label="Descripción" icon={<FileText size={13} />} optional hint="Describe el perfil o alcance de la carrera.">
               <input
                 style={inputStyle}
                 maxLength={255}

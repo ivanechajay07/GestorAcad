@@ -62,6 +62,31 @@ export const conditionLabel = (condition?: string | null): string => {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 };
 
+export interface ReviewStatusSummary {
+  label: 'Pendiente' | 'Derivada a coordinación' | 'Aprobada' | 'Rechazada';
+  variant: 'success' | 'danger' | 'warning';
+}
+
+/**
+ * Resume el estado de una solicitud de revisión de nota para el estudiante.
+ * Una aprobación del docente que aún pasa por coordinación no es definitiva.
+ */
+export const reviewStatusSummary = (
+  status?: string | null,
+  response?: string | null
+): ReviewStatusSummary => {
+  const key = (status ?? '').trim().toUpperCase();
+  if (key === 'RECHAZADA') return { label: 'Rechazada', variant: 'danger' };
+  if (key === 'APROBADA') {
+    const detail = normalizeText(response ?? '');
+    if (detail.includes('coordinacion')) {
+      return { label: 'Derivada a coordinación', variant: 'warning' };
+    }
+    return { label: 'Aprobada', variant: 'success' };
+  }
+  return { label: 'Pendiente', variant: 'warning' };
+};
+
 /** Porcentaje de asistencia: presentes y tardanzas cuentan como asistencia. */
 export const attendanceRate = (
   course: Pick<PortalCourseDto, 'present' | 'absent' | 'late'>

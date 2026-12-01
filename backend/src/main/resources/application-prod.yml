@@ -22,7 +22,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
+  prometheus:
+    metrics:
+      export:
+        enabled: true
 
 # La documentación interactiva de la API se deshabilita en producción.
 springdoc:

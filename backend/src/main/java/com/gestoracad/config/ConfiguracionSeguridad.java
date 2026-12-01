@@ -2,6 +2,7 @@ package com.gestoracad.config;
 
 import com.gestoracad.security.FiltroAutenticacionJwt;
 import com.gestoracad.security.FiltroLimiteIntentosLogin;
+import com.gestoracad.security.FiltroTokenMetricas;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 
 /**
  * Configuración de seguridad de la aplicación (Spring Security).
@@ -36,6 +38,7 @@ public class ConfiguracionSeguridad {
             "/api/v1/health/**",
             "/api/v1/auth/**",
             "/actuator/health",
+            "/actuator/health/**",
             "/actuator/info",
             "/swagger-ui/**",
             "/swagger-ui.html",
@@ -46,7 +49,8 @@ public class ConfiguracionSeguridad {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    FiltroAutenticacionJwt jwtAuthenticationFilter,
-                                                   FiltroLimiteIntentosLogin loginRateLimitFilter) throws Exception {
+                                                   FiltroLimiteIntentosLogin loginRateLimitFilter,
+                                                   FiltroTokenMetricas metricsTokenFilter) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -67,9 +71,15 @@ public class ConfiguracionSeguridad {
                                         + "frame-ancestors 'none'; "
                                         + "base-uri 'self'; "
                                         + "form-action 'self'"))
+                        .addHeaderWriter(new StaticHeadersWriter(
+                                "Permissions-Policy", "geolocation=(), microphone=(), camera=()"))
+                        .addHeaderWriter(new StaticHeadersWriter(
+                                "Cross-Origin-Opener-Policy", "same-origin"))
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_WHITELIST).permitAll()
+                        .requestMatchers("/actuator/metrics/**", "/actuator/prometheus")
+                        .hasRole("UNIVERSIDAD")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex
@@ -85,7 +95,8 @@ public class ConfiguracionSeguridad {
                         })
                 )
                 .addFilterBefore(loginRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(metricsTokenFilter, FiltroAutenticacionJwt.class);
 
         return http.build();
     }
@@ -103,6 +114,16 @@ public class ConfiguracionSeguridad {
     @Bean
     public FilterRegistrationBean<FiltroAutenticacionJwt> jwtAuthenticationFilterRegistration(FiltroAutenticacionJwt filter) {
         FilterRegistrationBean<FiltroAutenticacionJwt> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    /**
+     * Evita el doble registro del filtro de token de métricas en el contenedor.
+     */
+    @Bean
+    public FilterRegistrationBean<FiltroTokenMetricas> metricsTokenFilterRegistration(FiltroTokenMetricas filter) {
+        FilterRegistrationBean<FiltroTokenMetricas> registration = new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;
     }

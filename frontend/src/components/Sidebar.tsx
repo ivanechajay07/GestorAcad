@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { universityService } from '../services/universityService';
 import { NAV_SECTIONS } from '../config/navigation';
@@ -29,7 +29,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
 }) => {
   const { hasPermission, roles, user, logout } = useAuth();
+  const location = useLocation();
   const [closedSections, setClosedSections] = useState<Record<string, boolean>>({});
+  const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
   const [uniName, setUniName] = useState('');
   const [tooltip, setTooltip] = useState<SidebarTooltip | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -89,7 +91,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [mobile, open]);
 
+  const canViewUniversity = hasPermission('UNIVERSIDAD_VIEW');
+
   useEffect(() => {
+    if (!canViewUniversity) {
+      setUniName('');
+      return;
+    }
     let mounted = true;
     universityService
       .getActiveUniversity()
@@ -102,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [canViewUniversity]);
 
   const hasAnyRole = (...allowed: string[]) => roles.some((r) => allowed.includes(r));
   const primaryRole = roles.find((role) => role === 'ROLE_UNIVERSIDAD') ?? roles[0];
@@ -132,9 +140,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     .filter((sec) => sec.items.length > 0);
 
   const filteredSections = visibleSections;
+  const queryView = new URLSearchParams(location.search).get('view');
 
   const toggleSection = (title: string) => {
     setClosedSections((prev) => ({ ...prev, [title]: !prev[title] }));
+  };
+
+  const toggleSubmenu = (to: string, currentlyOpen: boolean) => {
+    setOpenSubmenus((prev) => ({ ...prev, [to]: !currentlyOpen }));
   };
 
   useEffect(() => {
@@ -220,61 +233,145 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <div className="nav-section-divider" />
                   )}
                   <nav className={`nav-list${isClosed ? ' is-collapsed' : ''}`}>
-                    {sec.items.map((item) => (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        aria-label={collapsed && !mobile ? item.label : undefined}
-                        onClick={mobile ? onClose : undefined}
-                        onMouseEnter={(event) => showTooltip(event.currentTarget, item.label)}
-                        onMouseLeave={() => setTooltip(null)}
-                        onFocus={(event) => showTooltip(event.currentTarget, item.label)}
-                        onBlur={() => setTooltip(null)}
-                        className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-                        style={{
-                          justifyContent: collapsed && !mobile ? 'center' : 'space-between',
-                          padding: collapsed && !mobile ? '11px' : '10px 12px',
-                        }}
-                      >
-                        {({ isActive }) => (
-                          <>
-                            <span className="nav-icon">{item.icon}</span>
-                            {(!collapsed || mobile) && <span className="nav-label">{item.label}</span>}
-                            {(!collapsed || mobile) && item.badge && (
-                              <span className={`nav-badge${isActive ? ' on-active' : ''}`}>{item.badge}</span>
+                    {sec.items.map((item) => {
+                      const hasChildren = Boolean(item.children?.length);
+                      const submenuOpen = openSubmenus[item.to] ?? (location.pathname === item.to);
+                      const submenuId = `nav-submenu-${item.to.replace(/[^a-zA-Z0-9]/g, '')}`;
+                      const closeOnNavigate = mobile ? onClose : undefined;
+
+                      if (!hasChildren) {
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            aria-label={collapsed && !mobile ? item.label : undefined}
+                            title={collapsed && !mobile ? item.label : undefined}
+                            onClick={closeOnNavigate}
+                            onMouseEnter={(event) => showTooltip(event.currentTarget, item.label)}
+                            onMouseLeave={() => setTooltip(null)}
+                            onFocus={(event) => showTooltip(event.currentTarget, item.label)}
+                            onBlur={() => setTooltip(null)}
+                            className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+                          >
+                            {({ isActive }) => (
+                              <>
+                                <span className="nav-icon">{item.icon}</span>
+                                {(!collapsed || mobile) && <span className="nav-label">{item.label}</span>}
+                                {(!collapsed || mobile) && item.badge && (
+                                  <span className={`nav-badge${isActive ? ' on-active' : ''}`}>{item.badge}</span>
+                                )}
+                              </>
                             )}
-                          </>
-                        )}
-                      </NavLink>
-                    ))}
+                          </NavLink>
+                        );
+                      }
+
+                      return (
+                        <div className="nav-item-group" key={item.to}>
+                          <div className="nav-item-group__row">
+                            <NavLink
+                              to={item.to}
+                              aria-label={collapsed && !mobile ? item.label : undefined}
+                              title={collapsed && !mobile ? item.label : undefined}
+                              onClick={closeOnNavigate}
+                              onMouseEnter={(event) => showTooltip(event.currentTarget, item.label)}
+                              onMouseLeave={() => setTooltip(null)}
+                              onFocus={(event) => showTooltip(event.currentTarget, item.label)}
+                              onBlur={() => setTooltip(null)}
+                              className={({ isActive }) => `nav-item nav-item--parent${isActive ? ' active' : ''}`}
+                            >
+                              {({ isActive }) => (
+                                <>
+                                  <span className="nav-icon">{item.icon}</span>
+                                  {(!collapsed || mobile) && <span className="nav-label">{item.label}</span>}
+                                  {(!collapsed || mobile) && item.badge && (
+                                    <span className={`nav-badge${isActive ? ' on-active' : ''}`}>{item.badge}</span>
+                                  )}
+                                </>
+                              )}
+                            </NavLink>
+                            {(!collapsed || mobile) && (
+                              <button
+                                type="button"
+                                className="nav-item-toggle"
+                                onClick={() => toggleSubmenu(item.to, submenuOpen)}
+                                aria-expanded={submenuOpen}
+                                aria-controls={submenuId}
+                                aria-label={submenuOpen ? `Contraer ${item.label}` : `Expandir ${item.label}`}
+                              >
+                                <ChevronDown size={13} className={`nav-chevron${submenuOpen ? '' : ' closed'}`} />
+                              </button>
+                            )}
+                          </div>
+
+                          {submenuOpen && (!collapsed || mobile) && (
+                            <div className="nav-submenu" id={submenuId}>
+                              {item.children?.map((child, childIndex) => {
+                                const isChildActive = location.pathname === item.to
+                                  && (queryView ?? item.children?.[0]?.view) === child.view;
+                                const previousGroup = item.children?.[childIndex - 1]?.group;
+                                const showGroup = Boolean(child.group) && child.group !== previousGroup;
+                                return (
+                                  <React.Fragment key={child.view}>
+                                    {showGroup && (
+                                      <span className="nav-submenu__group">{child.group}</span>
+                                    )}
+                                    <Link
+                                      to={`${item.to}?view=${child.view}`}
+                                      onClick={closeOnNavigate}
+                                      className={`nav-subitem${isChildActive ? ' active' : ''}`}
+                                      aria-current={isChildActive ? 'page' : undefined}
+                                    >
+                                      {child.icon ? (
+                                        <span className="nav-subitem__icon" aria-hidden="true">
+                                          {child.icon}
+                                        </span>
+                                      ) : (
+                                        <span className="nav-subitem__dot" aria-hidden="true" />
+                                      )}
+                                      <span>{child.label}</span>
+                                    </Link>
+                                  </React.Fragment>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </nav>
                 </div>
               );
             })}
           </div>
 
-          {mobile && (
-            <div className="sidebar-mobile-footer">
-              <div className="sidebar-mobile-user">
-                <span className="sidebar-mobile-avatar" aria-hidden="true">{userInitials}</span>
-                <div>
-                  <strong title={user?.fullName || user?.username || 'Sesión activa'}>
-                    {user?.fullName || user?.username || 'Sesión activa'}
-                  </strong>
+          <div className="sidebar-footer">
+            <Link
+              to="/profile"
+              className="sidebar-user-card"
+              onClick={mobile ? onClose : undefined}
+              title={collapsed && !mobile ? (user?.fullName || 'Mi perfil') : undefined}
+            >
+              <span className="sidebar-user-avatar" aria-hidden="true">{userInitials}</span>
+              {(!collapsed || mobile) && (
+                <span className="sidebar-user-meta">
+                  <strong>{user?.fullName || user?.username || 'Sesión activa'}</strong>
                   <small>{primaryRoleLabel}</small>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="sidebar-mobile-logout"
-                onClick={handleLogout}
-                disabled={loggingOut}
-              >
-                <LogOut size={16} aria-hidden="true" />
-                {loggingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
-              </button>
-            </div>
-          )}
+                </span>
+              )}
+            </Link>
+            <button
+              type="button"
+              className="sidebar-logout"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              aria-label={loggingOut ? 'Cerrando sesión' : 'Cerrar sesión'}
+              title={collapsed && !mobile ? 'Cerrar sesión' : undefined}
+            >
+              <LogOut size={16} aria-hidden="true" />
+              <span className="sidebar-logout__label">{loggingOut ? 'Saliendo…' : 'Salir'}</span>
+            </button>
+          </div>
         </div>
 
         {!mobile && onToggleCollapse && (

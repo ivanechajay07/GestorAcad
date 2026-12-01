@@ -16,6 +16,8 @@ public class DtoAsistenciaEstudiante {
     private String justificationStatus;
     private String justificationReason;
     private String justificationResponse;
+    private String justificationAttachmentName;
+    private Long justificationAttachmentSize;
     private boolean canJustify;
 
     public Long getId() { return id; }
@@ -34,6 +36,10 @@ public class DtoAsistenciaEstudiante {
     public void setJustificationReason(String justificationReason) { this.justificationReason = justificationReason; }
     public String getJustificationResponse() { return justificationResponse; }
     public void setJustificationResponse(String justificationResponse) { this.justificationResponse = justificationResponse; }
+    public String getJustificationAttachmentName() { return justificationAttachmentName; }
+    public void setJustificationAttachmentName(String justificationAttachmentName) { this.justificationAttachmentName = justificationAttachmentName; }
+    public Long getJustificationAttachmentSize() { return justificationAttachmentSize; }
+    public void setJustificationAttachmentSize(Long justificationAttachmentSize) { this.justificationAttachmentSize = justificationAttachmentSize; }
     public boolean isCanJustify() { return canJustify; }
     public void setCanJustify(boolean canJustify) { this.canJustify = canJustify; }
 }

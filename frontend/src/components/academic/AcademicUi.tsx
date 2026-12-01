@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertCircle } from 'lucide-react';
+import { FormField } from '../ui/FormField';
 import { Modal } from '../ui/Modal';
 import { formControlStyle, formLabelStyle } from '../ui/formStyles';
 import { getApiErrorMessage } from '../../utils/apiErrors';
@@ -25,20 +26,35 @@ export const AcademicField: React.FC<{
   error?: string;
   htmlFor?: string;
   icon?: React.ReactNode;
+  required?: boolean;
+  optional?: boolean;
+  valid?: boolean;
   className?: string;
-}> = ({ label, children, hint, error, htmlFor, icon, className = '' }) => (
-  <div className={`field ${className}`.trim()}>
-    <label className="field-label" htmlFor={htmlFor}>
-      {icon && <span className="field-label__icon" aria-hidden="true">{icon}</span>}
-      {label}
-    </label>
+}> = ({
+  label,
+  children,
+  hint,
+  error,
+  htmlFor,
+  icon,
+  required = false,
+  optional = false,
+  valid = false,
+  className = '',
+}) => (
+  <FormField
+    label={label}
+    hint={hint}
+    error={error}
+    htmlFor={htmlFor}
+    icon={icon}
+    required={required}
+    optional={optional}
+    valid={valid}
+    className={className}
+  >
     {children}
-    {error ? (
-      <span className="field-error" role="alert">{error}</span>
-    ) : hint ? (
-      <span className="field-hint">{hint}</span>
-    ) : null}
-  </div>
+  </FormField>
 );
 
 export const AcademicFormError: React.FC<{ message: string | null }> = ({ message }) =>
@@ -54,14 +70,27 @@ export const AcademicModal: React.FC<{
   subtitle?: string;
   icon: React.ReactNode;
   maxWidth?: string;
+  placement?: 'center' | 'right';
+  isDirty?: boolean;
   onClose: () => void;
   children: React.ReactNode;
-}> = ({ title, subtitle, icon, maxWidth = '640px', onClose, children }) => (
+}> = ({
+  title,
+  subtitle,
+  icon,
+  maxWidth = '640px',
+  placement = 'center',
+  isDirty = false,
+  onClose,
+  children,
+}) => (
   <Modal
     title={title}
     subtitle={subtitle}
     icon={icon}
     maxWidth={maxWidth}
+    placement={placement}
+    isDirty={isDirty}
     onClose={onClose}
   >
     {children}

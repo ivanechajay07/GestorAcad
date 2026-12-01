@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.time.LocalDateTime;
 
@@ -25,6 +26,10 @@ public class Acta extends EntidadBase {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
+
     @OneToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "seccion_id", nullable = false, unique = true)
     private Seccion section;
@@ -38,12 +43,29 @@ public class Acta extends EntidadBase {
     @Column(name = "cerrada_por", length = 100)
     private String closedBy;
 
+    @Column(name = "hash_firma", length = 64)
+    private String signatureHash;
+
+    @Column(name = "firmada_por", length = 100)
+    private String signedBy;
+
+    @Column(name = "firmada_at")
+    private LocalDateTime signedAt;
+
     public Long getId() {
         return id;
     }
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 
     public Seccion getSection() {
@@ -76,5 +98,29 @@ public class Acta extends EntidadBase {
 
     public void setClosedBy(String closedBy) {
         this.closedBy = closedBy;
+    }
+
+    public String getSignatureHash() {
+        return signatureHash;
+    }
+
+    public void setSignatureHash(String signatureHash) {
+        this.signatureHash = signatureHash;
+    }
+
+    public String getSignedBy() {
+        return signedBy;
+    }
+
+    public void setSignedBy(String signedBy) {
+        this.signedBy = signedBy;
+    }
+
+    public LocalDateTime getSignedAt() {
+        return signedAt;
+    }
+
+    public void setSignedAt(LocalDateTime signedAt) {
+        this.signedAt = signedAt;
     }
 }

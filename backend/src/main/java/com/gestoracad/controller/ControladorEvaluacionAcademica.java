@@ -6,6 +6,7 @@ import com.gestoracad.dto.DtoCalificacion;
 import com.gestoracad.dto.DtoEvaluacion;
 import com.gestoracad.dto.DtoRespuestaApi;
 import com.gestoracad.service.ServicioEvaluacionAcademica;
+import com.gestoracad.service.ServicioSolicitudesDocente;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,9 +39,12 @@ import java.util.List;
 public class ControladorEvaluacionAcademica {
 
     private final ServicioEvaluacionAcademica evaluationService;
+    private final ServicioSolicitudesDocente requestService;
 
-    public ControladorEvaluacionAcademica(ServicioEvaluacionAcademica evaluationService) {
+    public ControladorEvaluacionAcademica(ServicioEvaluacionAcademica evaluationService,
+                                          ServicioSolicitudesDocente requestService) {
         this.evaluationService = evaluationService;
+        this.requestService = requestService;
     }
 
     @GetMapping("/sections/{sectionId}/evaluations")
@@ -128,10 +132,10 @@ public class ControladorEvaluacionAcademica {
 
     @PostMapping("/sections/{sectionId}/act/close")
     @PreAuthorize("hasAuthority('ACTA_CLOSE')")
-    @Operation(summary = "Cerrar acta y calcular promedios finales")
+    @Operation(summary = "Cerrar y firmar acta calculando promedios finales")
     public ResponseEntity<DtoRespuestaApi<DtoActa>> closeActa(@PathVariable Long sectionId, HttpServletRequest request) {
-        DtoActa acta = evaluationService.closeActa(sectionId,
+        DtoActa acta = requestService.cerrarActaFirmada(sectionId,
                 request.getRemoteAddr(), request.getHeader("User-Agent"));
-        return ResponseEntity.ok(DtoRespuestaApi.ok(acta, "Acta cerrada correctamente"));
+        return ResponseEntity.ok(DtoRespuestaApi.ok(acta, "Acta cerrada y firmada correctamente"));
     }
 }

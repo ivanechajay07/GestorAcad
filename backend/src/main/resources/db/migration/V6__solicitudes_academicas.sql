@@ -1,0 +1,26 @@
+-- Solicitudes académicas presentadas por los estudiantes.
+CREATE TABLE tb_solicitudes_academicas (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    estudiante_id BIGINT NOT NULL,
+    seccion_id BIGINT NULL,
+    tipo VARCHAR(30) NOT NULL,
+    motivo VARCHAR(1000) NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+    respuesta VARCHAR(1000) NULL,
+    resuelto_por VARCHAR(100) NULL,
+    fecha_resolucion TIMESTAMP NULL DEFAULT NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+    created_by VARCHAR(100) NOT NULL DEFAULT 'SISTEMA',
+    updated_by VARCHAR(100) NULL,
+    deleted_at TIMESTAMP NULL DEFAULT NULL,
+    PRIMARY KEY (id),
+    KEY idx_solicitudes_estudiante (estudiante_id, is_active),
+    KEY idx_solicitudes_estado (estado, is_active, created_at),
+    KEY idx_solicitudes_seccion (seccion_id),
+    CONSTRAINT fk_solicitudes_estudiante FOREIGN KEY (estudiante_id) REFERENCES tb_estudiantes (id) ON DELETE CASCADE,
+    CONSTRAINT fk_solicitudes_seccion FOREIGN KEY (seccion_id) REFERENCES tb_secciones (id) ON DELETE SET NULL,
+    CONSTRAINT chk_solicitud_tipo CHECK (tipo IN ('CAMBIO_SECCION', 'RETIRO_CURSO', 'OTRO')),
+    CONSTRAINT chk_solicitud_estado CHECK (estado IN ('PENDIENTE', 'APROBADA', 'RECHAZADA', 'CANCELADA'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Solicitudes y trámites académicos del estudiante';

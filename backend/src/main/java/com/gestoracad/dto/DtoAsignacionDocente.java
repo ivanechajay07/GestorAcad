@@ -2,6 +2,7 @@ package com.gestoracad.dto;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
@@ -18,6 +19,12 @@ public class DtoAsignacionDocente {
     private Long teacherId;
 
     private String teacherName;
+
+    private Long sectionId;
+
+    private String sectionCode;
+
+    private String periodCode;
 
     @NotBlank(message = "El periodo académico es obligatorio")
     @Size(max = 20, message = "El periodo no puede exceder 20 caracteres")
@@ -46,6 +53,8 @@ public class DtoAsignacionDocente {
     private Integer totalHours;
 
     @NotBlank(message = "El estado de la asignación es obligatorio")
+    @Pattern(regexp = "ASIGNADA|EN_CURSO|CONCLUIDA|RETIRADA",
+            message = "El estado debe ser ASIGNADA, EN_CURSO, CONCLUIDA o RETIRADA")
     private String status;
 
     private boolean active;
@@ -77,6 +86,30 @@ public class DtoAsignacionDocente {
 
     public void setTeacherName(String teacherName) {
         this.teacherName = teacherName;
+    }
+
+    public Long getSectionId() {
+        return sectionId;
+    }
+
+    public void setSectionId(Long sectionId) {
+        this.sectionId = sectionId;
+    }
+
+    public String getSectionCode() {
+        return sectionCode;
+    }
+
+    public void setSectionCode(String sectionCode) {
+        this.sectionCode = sectionCode;
+    }
+
+    public String getPeriodCode() {
+        return periodCode;
+    }
+
+    public void setPeriodCode(String periodCode) {
+        this.periodCode = periodCode;
     }
 
     public String getPeriod() {

@@ -10,6 +10,7 @@ export interface EvaluationDto {
   date?: string;
   maxScore: number;
   active?: boolean;
+  published?: boolean;
 }
 
 export interface GradeDto {
@@ -48,11 +49,15 @@ export interface ActaDto {
   id?: number;
   sectionId: number;
   sectionCode?: string;
+  periodCode?: string;
   courseCode?: string;
   courseName?: string;
   status: string;
   closedAt?: string;
   closedBy?: string;
+  signatureHash?: string | null;
+  signedBy?: string | null;
+  signedAt?: string | null;
   details: ActaDetailDto[];
 }
 

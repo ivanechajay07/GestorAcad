@@ -41,6 +41,7 @@ public class ServicioDocenteImpl implements ServicioDocente {
     private final MapeadorDocente teacherMapper;
     private final ServicioCatalogoAcademico catalogService;
     private final ServicioAuditoria auditService;
+    private final SincronizadorIdentidad identitySynchronizer;
 
     public ServicioDocenteImpl(RepositorioDocente teacherRepository,
                               RepositorioEspecialidadDocente specialtyRepository,
@@ -48,7 +49,8 @@ public class ServicioDocenteImpl implements ServicioDocente {
                               RepositorioUsuario userRepository,
                               MapeadorDocente teacherMapper,
                               ServicioCatalogoAcademico catalogService,
-                              ServicioAuditoria auditService) {
+                              ServicioAuditoria auditService,
+                              SincronizadorIdentidad identitySynchronizer) {
         this.teacherRepository = teacherRepository;
         this.specialtyRepository = specialtyRepository;
         this.assignmentRepository = assignmentRepository;
@@ -56,6 +58,7 @@ public class ServicioDocenteImpl implements ServicioDocente {
         this.teacherMapper = teacherMapper;
         this.catalogService = catalogService;
         this.auditService = auditService;
+        this.identitySynchronizer = identitySynchronizer;
     }
 
     @Override
@@ -113,6 +116,7 @@ public class ServicioDocenteImpl implements ServicioDocente {
         entity.setActive(true);
 
         Docente saved = teacherRepository.save(entity);
+        sincronizarIdentidad(saved);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.CREATE, MODULE,
                 "Docente registrado exitosamente: " + saved.getFirstName() + " " + saved.getLastName()
@@ -152,6 +156,7 @@ public class ServicioDocenteImpl implements ServicioDocente {
         entity.setDocumentId(documentId);
 
         Docente saved = teacherRepository.save(entity);
+        sincronizarIdentidad(saved);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.UPDATE, MODULE,
                 "Docente actualizado: " + saved.getFirstName() + " " + saved.getLastName()
@@ -185,6 +190,18 @@ public class ServicioDocenteImpl implements ServicioDocente {
             }
         });
         entity.setUserId(userId);
+    }
+
+    /**
+     * La ficha es la fuente de verdad del nombre legal: refleja el cambio en la cuenta.
+     */
+    private void sincronizarIdentidad(Docente teacher) {
+        if (teacher.getUserId() == null) {
+            return;
+        }
+        userRepository.findById(teacher.getUserId())
+                .ifPresent(user -> identitySynchronizer.sincronizarCuentaDesdeFicha(
+                        user, teacher.getFirstName(), teacher.getLastName()));
     }
 
     @Override

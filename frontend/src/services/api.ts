@@ -8,6 +8,8 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 export const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15000,
+  // Necesario para enviar y recibir la cookie HttpOnly de refresco.
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -22,7 +24,6 @@ interface RespuestaRefresh {
   success?: boolean;
   data?: {
     token?: string;
-    refreshToken?: string;
   };
 }
 
@@ -33,6 +34,10 @@ api.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    if (config.data instanceof FormData) {
+      // El navegador debe generar el boundary de multipart automáticamente.
+      config.headers.delete('Content-Type');
+    }
     return config;
   },
   (error) => Promise.reject(error)
@@ -42,32 +47,34 @@ api.interceptors.request.use(
 let renovacionEnCurso: Promise<string | null> | null = null;
 
 /**
- * Renueva el token de acceso usando el token de refresco.
- * Devuelve el nuevo token o `null` si no fue posible renovarlo.
+ * Renueva el token de acceso usando la cookie HttpOnly de refresco.
+ *
+ * No se envía ningún token en el cuerpo ni se lee del almacenamiento: la cookie
+ * viaja automáticamente gracias a `withCredentials`. Si la renovación falla se
+ * limpia la sesión local y se devuelve `null`.
  */
 export const renovarTokenAcceso = (): Promise<string | null> => {
   if (renovacionEnCurso) {
     return renovacionEnCurso;
   }
 
-  const refreshToken = tokenStorage.getRefreshToken();
-  if (!refreshToken) {
-    return Promise.resolve(null);
-  }
-
   const peticion = axios
     // Se usa axios directo para no interceptar la propia llamada de refresh.
-    .post<RespuestaRefresh>(`${API_BASE_URL}/v1/auth/refresh`, { refreshToken })
+    .post<RespuestaRefresh>(`${API_BASE_URL}/v1/auth/refresh`, {}, { withCredentials: true })
     .then((respuesta) => {
       const datos = respuesta.data?.data;
       if (!respuesta.data?.success || !datos?.token) {
+        tokenStorage.clear();
         return null;
       }
-      tokenStorage.saveTokens(datos.token, datos.refreshToken ?? refreshToken, tokenStorage.isPersistent());
+      tokenStorage.saveTokens(datos.token, undefined, tokenStorage.isPersistent());
       window.dispatchEvent(new CustomEvent('gestoracad:token-renovado', { detail: datos.token }));
       return datos.token;
     })
-    .catch(() => null);
+    .catch(() => {
+      tokenStorage.clear();
+      return null;
+    });
 
   renovacionEnCurso = peticion;
   void peticion.finally(() => {
@@ -92,7 +99,14 @@ api.interceptors.response.use(
     const original = error.config as ConfiguracionReintentable | undefined;
     const url = original?.url ?? '';
     const esEndpointAutenticacion =
-      url.includes('/auth/login') || url.includes('/auth/refresh') || url.includes('/auth/logout');
+      url.includes('/auth/login') ||
+      url.includes('/auth/mfa/verify') ||
+      url.includes('/auth/mfa/confirm') ||
+      url.includes('/auth/mfa/disable') ||
+      url.includes('/auth/refresh') ||
+      url.includes('/auth/logout') ||
+      url.includes('/auth/forgot-password') ||
+      url.includes('/auth/reset-password');
 
     if (status === 401 && original && !esEndpointAutenticacion) {
       if (!original._reintentado) {

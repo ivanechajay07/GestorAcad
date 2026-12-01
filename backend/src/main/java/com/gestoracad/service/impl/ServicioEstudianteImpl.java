@@ -6,12 +6,14 @@ import com.gestoracad.entity.AdmisionEstudiante;
 import com.gestoracad.entity.Carrera;
 import com.gestoracad.entity.Estudiante;
 import com.gestoracad.entity.Facultad;
+import com.gestoracad.entity.Matricula;
 import com.gestoracad.entity.Usuario;
 import com.gestoracad.exception.ExcepcionApi;
 import com.gestoracad.exception.ExcepcionRecursoNoEncontrado;
 import com.gestoracad.mapper.MapeadorEstudiante;
 import com.gestoracad.repository.RepositorioAdmisionEstudiante;
 import com.gestoracad.repository.RepositorioEstudiante;
+import com.gestoracad.repository.RepositorioMatricula;
 import com.gestoracad.repository.RepositorioUsuario;
 import com.gestoracad.security.UtilidadesSeguridad;
 import com.gestoracad.service.ServicioAuditoria;
@@ -41,22 +43,28 @@ public class ServicioEstudianteImpl implements ServicioEstudiante {
     private final RepositorioEstudiante studentRepository;
     private final RepositorioAdmisionEstudiante admissionRepository;
     private final RepositorioUsuario userRepository;
+    private final RepositorioMatricula enrollmentRepository;
     private final MapeadorEstudiante studentMapper;
     private final ServicioCatalogoAcademico catalogService;
     private final ServicioAuditoria auditService;
+    private final SincronizadorIdentidad identitySynchronizer;
 
     public ServicioEstudianteImpl(RepositorioEstudiante studentRepository,
                               RepositorioAdmisionEstudiante admissionRepository,
                               RepositorioUsuario userRepository,
+                              RepositorioMatricula enrollmentRepository,
                               MapeadorEstudiante studentMapper,
                               ServicioCatalogoAcademico catalogService,
-                              ServicioAuditoria auditService) {
+                              ServicioAuditoria auditService,
+                              SincronizadorIdentidad identitySynchronizer) {
         this.studentRepository = studentRepository;
         this.admissionRepository = admissionRepository;
         this.userRepository = userRepository;
+        this.enrollmentRepository = enrollmentRepository;
         this.studentMapper = studentMapper;
         this.catalogService = catalogService;
         this.auditService = auditService;
+        this.identitySynchronizer = identitySynchronizer;
     }
 
     @Override
@@ -116,6 +124,7 @@ public class ServicioEstudianteImpl implements ServicioEstudiante {
 
         Estudiante saved = studentRepository.save(entity);
         syncAdmission(saved, dto);
+        sincronizarIdentidad(saved);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.CREATE, MODULE,
                 "Estudiante registrado exitosamente: " + saved.getFirstName() + " " + saved.getLastName()
@@ -157,6 +166,7 @@ public class ServicioEstudianteImpl implements ServicioEstudiante {
 
         Estudiante saved = studentRepository.save(entity);
         syncAdmission(saved, dto);
+        sincronizarIdentidad(saved);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.UPDATE, MODULE,
                 "Estudiante actualizado: " + saved.getFirstName() + " " + saved.getLastName()
@@ -175,6 +185,7 @@ public class ServicioEstudianteImpl implements ServicioEstudiante {
         entity.setActive(false);
         entity.setDeletedAt(LocalDateTime.now());
         studentRepository.save(entity);
+        withdrawEnrollments(id);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.DELETE, MODULE,
                 "Estudiante desactivado: " + entity.getFirstName() + " " + entity.getLastName()
@@ -191,11 +202,34 @@ public class ServicioEstudianteImpl implements ServicioEstudiante {
         entity.setActive(active);
         entity.setDeletedAt(active ? null : LocalDateTime.now());
         studentRepository.save(entity);
+        if (!active) {
+            withdrawEnrollments(id);
+        }
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.UPDATE, MODULE,
                 "Estado de estudiante " + (active ? "habilitado" : "deshabilitado") + ": "
                         + entity.getFirstName() + " " + entity.getLastName(),
                 BASE_ENDPOINT + "/" + id + "/status", "PATCH", clientIp, "SUCCESS", userAgent, "tb_estudiantes", id);
+    }
+
+    /**
+     * Retira en lote las matrículas activas cuando la ficha del estudiante se
+     * desactiva. La reactivación de la ficha no restaura matrículas: el
+     * estudiante deberá volver a matricularse.
+     */
+    private void withdrawEnrollments(Long studentId) {
+        List<Matricula> activeEnrollments = enrollmentRepository.findActiveByStudentId(studentId);
+        if (activeEnrollments.isEmpty()) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (Matricula enrollment : activeEnrollments) {
+            enrollment.setStatus("RETIRADO");
+            enrollment.setActive(false);
+            enrollment.setDeletedAt(now);
+            enrollment.setObservation("Ficha de estudiante desactivada");
+        }
+        enrollmentRepository.saveAll(activeEnrollments);
     }
 
     /**
@@ -229,8 +263,19 @@ public class ServicioEstudianteImpl implements ServicioEstudiante {
         entity.setUserId(userId);
     }
 
-    private void applyDefaults(Estudiante entity) {
-        if (entity.getCurrentCycle() == null || entity.getCurrentCycle() < 1) {
+    /**
+     * La ficha es la fuente de verdad del nombre legal: refleja el cambio en la cuenta.
+     */
+    private void sincronizarIdentidad(Estudiante student) {
+        if (student.getUserId() == null) {
+            return;
+        }
+        userRepository.findById(student.getUserId())
+                .ifPresent(user -> identitySynchronizer.sincronizarCuentaDesdeFicha(
+                        user, student.getFirstName(), student.getLastName()));
+    }
+
+    private void applyDefaults(Estudiante entity) {        if (entity.getCurrentCycle() == null || entity.getCurrentCycle() < 1) {
             entity.setCurrentCycle(1);
         }
         if (entity.getApprovedCredits() == null || entity.getApprovedCredits() < 0) {

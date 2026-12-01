@@ -7,6 +7,7 @@ import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.SecurityException;
+import com.gestoracad.repository.RepositorioUsuario;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,12 +27,12 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.Collection;
-import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Optional;
 
 /**
- * Filtro de autenticación JWT. Valida el token de cada petición y establece el contexto de seguridad.
+ * Filtro de autenticación JWT. Valida el token de cada petición, comprueba que
+ * su claim {@code ver} coincida con la versión de tokens vigente de la cuenta y
+ * establece el contexto de seguridad.
  *
  * @author Equipo de Desarrollo Gestor Académico
  */
@@ -43,10 +44,14 @@ public class FiltroAutenticacionJwt extends OncePerRequestFilter {
 
     private final ProveedorTokenJwt jwtTokenProvider;
     private final UserDetailsService userDetailsService;
+    private final RepositorioUsuario userRepository;
 
-    public FiltroAutenticacionJwt(ProveedorTokenJwt jwtTokenProvider, UserDetailsService userDetailsService) {
+    public FiltroAutenticacionJwt(ProveedorTokenJwt jwtTokenProvider,
+                                  UserDetailsService userDetailsService,
+                                  RepositorioUsuario userRepository) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userDetailsService = userDetailsService;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -59,16 +64,26 @@ public class FiltroAutenticacionJwt extends OncePerRequestFilter {
             if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)
                     && ProveedorTokenJwt.TIPO_ACCESO.equals(jwtTokenProvider.extractTipoToken(jwt))) {
                 String username = jwtTokenProvider.extractUsername(jwt);
-                UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+                Integer tokenVersion = jwtTokenProvider.extractVersion(jwt);
+                Optional<Integer> versionVigente = tokenVersion == null
+                        ? Optional.empty()
+                        : userRepository.findTokenVersionByUsername(username);
 
-                if (userDetails != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                    UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                            userDetails,
-                            null,
-                            userDetails.getAuthorities()
-                    );
-                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                if (tokenVersion != null && versionVigente.isPresent()
+                        && tokenVersion.equals(versionVigente.get())) {
+                    UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+
+                    if (userDetails != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+                        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                                userDetails,
+                                null,
+                                userDetails.getAuthorities()
+                        );
+                        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                        SecurityContextHolder.getContext().setAuthentication(authentication);
+                    }
+                } else {
+                    log.debug("Token JWT obsoleto para {}: versión {} no coincide con la vigente", username, tokenVersion);
                 }
             }
         } catch (Exception ex) {

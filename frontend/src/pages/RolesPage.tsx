@@ -5,18 +5,27 @@ import type { PermissionData, RoleData } from '../services/roleService';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { EmptyState } from '../components/ui/EmptyState';
-import { LoadingSpinner } from '../components/ui/LoadingSpinner';
+import {
+  DataTable,
+  type ActiveFilterChip,
+  type DataTableColumn,
+  type DataTableSort,
+} from '../components/ui/DataTable';
+import { FormField } from '../components/ui/FormField';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { FormSummary } from '../components/ui/FormSummary';
 import { Pagination } from '../components/ui/Pagination';
+import { Toolbar } from '../components/ui/Toolbar';
 import { RoleDetailPanel } from '../components/roles/RoleDetailPanel';
 import { PermissionPicker } from '../components/roles/PermissionPicker';
 import { useToast } from '../contexts/ToastContext';
 import { useConfirm } from '../contexts/ConfirmContext';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  AlertCircle,
+  Copy,
+  Eye,
   FileText,
   Key,
   Layers,
@@ -28,8 +37,6 @@ import {
   Trash2,
   Users,
   X,
-  Eye,
-  Copy,
 } from 'lucide-react';
 import {
   formatModuleName,
@@ -44,10 +51,7 @@ import {
 } from '../utils/roleFormatters';
 import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
 
-const PAGE_SIZE = 10;
-
 type TabKey = 'roles' | 'permisos';
-type RoleSort = 'name' | 'permissions' | 'users';
 
 const ROLE_FORM_STEPS = [
   { title: 'Identidad', description: 'Nombre y descripción' },
@@ -90,18 +94,21 @@ export const RolesPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabKey>('roles');
 
   const [roleQuery, setRoleQuery] = useState('');
-  const [roleSort, setRoleSort] = useState<RoleSort>('name');
+  const [roleSort, setRoleSort] = useState<DataTableSort | null>({ key: 'name', direction: 'asc' });
   const [detailRole, setDetailRole] = useState<RoleData | null>(null);
 
   const [permQuery, setPermQuery] = useState('');
   const [moduleFilter, setModuleFilter] = useState('ALL');
+  const [permSort, setPermSort] = useState<DataTableSort | null>({ key: 'name', direction: 'asc' });
   const [page, setPage] = useState(1);
+  const [permPageSize, setPermPageSize] = useState(10);
 
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [roleStep, setRoleStep] = useState(0);
   const [editingRole, setEditingRole] = useState<RoleData | null>(null);
   const [form, setForm] = useState({ name: '', description: '' });
   const [selectedPermIds, setSelectedPermIds] = useState<Set<number>>(new Set());
+  const [roleSnapshot, setRoleSnapshot] = useState({ name: '', description: '', perms: '' });
   const roleFormRef = useRef<HTMLFormElement>(null);
   const roleStepRef = useRef<HTMLDivElement>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -111,6 +118,7 @@ export const RolesPage: React.FC = () => {
   const [permModalOpen, setPermModalOpen] = useState(false);
   const [editingPermission, setEditingPermission] = useState<PermissionData | null>(null);
   const [permForm, setPermForm] = useState({ name: '', module: '', action: 'VIEW', description: '' });
+  const [permSnapshot, setPermSnapshot] = useState({ module: '', action: 'VIEW', description: '' });
   const [permFormError, setPermFormError] = useState<string | null>(null);
   const [permSubmitting, setPermSubmitting] = useState(false);
 
@@ -143,17 +151,6 @@ export const RolesPage: React.FC = () => {
     void fetchData();
   }, [fetchData]);
 
-  useEffect(() => {
-    if (!roleModalOpen && !permModalOpen) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setRoleModalOpen(false);
-      setPermModalOpen(false);
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [roleModalOpen, permModalOpen]);
-
   const modules = useMemo(() => groupPermissionsByModule(permissions), [permissions]);
 
   const totalAssignments = useMemo(
@@ -179,31 +176,101 @@ export const RolesPage: React.FC = () => {
         .some((value) => normalizeText(value ?? '').includes(term));
     });
 
+    const activeSort = roleSort ?? { key: 'name', direction: 'asc' };
+    const factor = activeSort.direction === 'asc' ? 1 : -1;
     return [...matches].sort((a, b) => {
       const byName = formatRoleName(a.name).localeCompare(formatRoleName(b.name), 'es');
-      if (roleSort === 'permissions') {
-        return (b.permissions?.length ?? 0) - (a.permissions?.length ?? 0) || byName;
+      if (activeSort.key === 'permissions') {
+        return (((a.permissions?.length ?? 0) - (b.permissions?.length ?? 0)) * factor) || byName;
       }
-      if (roleSort === 'users') {
-        return (b.usuarios ?? 0) - (a.usuarios ?? 0) || byName;
+      if (activeSort.key === 'users') {
+        return (((a.usuarios ?? 0) - (b.usuarios ?? 0)) * factor) || byName;
       }
-      return byName;
+      if (activeSort.key === 'description') {
+        return ((a.description ?? '').localeCompare(b.description ?? '', 'es') * factor) || byName;
+      }
+      return byName * factor;
     });
   }, [roles, roleQuery, roleSort]);
 
   const filteredPermissions = useMemo(() => {
     const term = normalizeText(permQuery);
-    return permissions.filter((permission) => {
+    const matches = permissions.filter((permission) => {
       if (moduleFilter !== 'ALL' && permission.module !== moduleFilter) return false;
       if (!term) return true;
       return [permission.name, formatPermissionName(permission.name), permission.description, formatModuleName(permission.module)]
         .some((value) => normalizeText(value ?? '').includes(term));
     });
-  }, [permissions, moduleFilter, permQuery]);
+    const activePermSort = permSort ?? { key: 'name', direction: 'asc' };
+    const factor = activePermSort.direction === 'asc' ? 1 : -1;
+    return [...matches].sort((a, b) => {
+      if (activePermSort.key === 'module') {
+        return formatModuleName(a.module).localeCompare(formatModuleName(b.module), 'es') * factor;
+      }
+      if (activePermSort.key === 'usage') {
+        return ((permissionUsage.get(a.id) ?? 0) - (permissionUsage.get(b.id) ?? 0)) * factor;
+      }
+      if (activePermSort.key === 'description') {
+        return a.description.localeCompare(b.description, 'es') * factor;
+      }
+      return formatPermissionName(a.name).localeCompare(formatPermissionName(b.name), 'es') * factor;
+    });
+  }, [permissions, moduleFilter, permQuery, permSort, permissionUsage]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredPermissions.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filteredPermissions.length / permPageSize));
   const safePage = Math.min(page, totalPages);
-  const pagePermissions = filteredPermissions.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pagePermissions = filteredPermissions.slice((safePage - 1) * permPageSize, safePage * permPageSize);
+
+  const roleFilters = useMemo<ActiveFilterChip[]>(() => {
+    if (!roleQuery.trim()) return [];
+    return [
+      {
+        key: 'roleQuery',
+        label: 'Búsqueda',
+        value: roleQuery.trim(),
+        onRemove: () => setRoleQuery(''),
+      },
+    ];
+  }, [roleQuery]);
+
+  const permFilters = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (permQuery.trim()) {
+      chips.push({
+        key: 'permQuery',
+        label: 'Búsqueda',
+        value: permQuery.trim(),
+        onRemove: () => {
+          setPermQuery('');
+          setPage(1);
+        },
+      });
+    }
+    if (moduleFilter !== 'ALL') {
+      chips.push({
+        key: 'moduleFilter',
+        label: 'Módulo',
+        value: formatModuleName(moduleFilter),
+        onRemove: () => {
+          setModuleFilter('ALL');
+          setPage(1);
+        },
+      });
+    }
+    return chips;
+  }, [permQuery, moduleFilter]);
+
+  const roleModalDirty = roleModalOpen && (
+    form.name !== roleSnapshot.name
+    || form.description !== roleSnapshot.description
+    || serializePerms(selectedPermIds) !== roleSnapshot.perms
+  );
+
+  const permModalDirty = permModalOpen && (
+    permForm.module !== permSnapshot.module
+    || permForm.action !== permSnapshot.action
+    || permForm.description !== permSnapshot.description
+  );
 
   /* ------------------------------ Roles ------------------------------ */
   const focusRoleStep = () => {
@@ -251,10 +318,15 @@ export const RolesPage: React.FC = () => {
     focusRoleStep();
   };
 
+  function serializePerms(ids: Iterable<number>): string {
+    return Array.from(ids).sort((a, b) => a - b).join(',');
+  }
+
   const openCreate = () => {
     setEditingRole(null);
     setForm({ name: '', description: '' });
     setSelectedPermIds(new Set());
+    setRoleSnapshot({ name: '', description: '', perms: '' });
     setFormError(null);
     setFormFieldErrors({});
     setRoleStep(0);
@@ -262,10 +334,13 @@ export const RolesPage: React.FC = () => {
   };
 
   const openEdit = (role: RoleData) => {
+    const name = role.name.replace(/^ROLE_/, '');
+    const permIds = (role.permissions ?? []).map((permission) => permission.id);
     setDetailRole(null);
     setEditingRole(role);
-    setForm({ name: role.name.replace(/^ROLE_/, ''), description: role.description });
-    setSelectedPermIds(new Set((role.permissions ?? []).map((permission) => permission.id)));
+    setForm({ name, description: role.description });
+    setSelectedPermIds(new Set(permIds));
+    setRoleSnapshot({ name, description: role.description, perms: serializePerms(permIds) });
     setFormError(null);
     setFormFieldErrors({});
     setRoleStep(0);
@@ -274,9 +349,13 @@ export const RolesPage: React.FC = () => {
 
   const openDuplicate = (role: RoleData) => {
     const base = role.name.replace(/^ROLE_/, '');
+    const name = `${base}_COPIA`;
+    const description = `Copia de ${formatRoleName(role.name)}`;
+    const permIds = (role.permissions ?? []).map((permission) => permission.id);
     setEditingRole(null);
-    setForm({ name: `${base}_COPIA`, description: `Copia de ${formatRoleName(role.name)}` });
-    setSelectedPermIds(new Set((role.permissions ?? []).map((permission) => permission.id)));
+    setForm({ name, description });
+    setSelectedPermIds(new Set(permIds));
+    setRoleSnapshot({ name, description, perms: serializePerms(permIds) });
     setFormError(null);
     setFormFieldErrors({});
     setRoleStep(0);
@@ -389,13 +468,15 @@ export const RolesPage: React.FC = () => {
 
   /* --------------------------- Permisos --------------------------- */
   const openCreatePerm = () => {
+    const defaultModule = modules[0]?.module ?? 'SISTEMA';
     setEditingPermission(null);
     setPermForm({
       name: '',
-      module: modules[0]?.module ?? 'SISTEMA',
+      module: defaultModule,
       action: 'VIEW',
       description: '',
     });
+    setPermSnapshot({ module: defaultModule, action: 'VIEW', description: '' });
     setPermFormError(null);
     setPermModalOpen(true);
   };
@@ -410,6 +491,7 @@ export const RolesPage: React.FC = () => {
       action,
       description: permission.description,
     });
+    setPermSnapshot({ module: permission.module, action, description: permission.description });
     setPermFormError(null);
     setPermModalOpen(true);
   };
@@ -514,11 +596,15 @@ export const RolesPage: React.FC = () => {
         </button>
       </div>
 
-      {loading ? (
-        <LoadingSpinner message="Cargando roles y permisos desde la base de datos…" />
-      ) : activeTab === 'roles' ? (
+      {activeTab === 'roles' ? (
         <section className="roles-section" aria-label="Catálogo de roles">
-          <div className="roles-toolbar">
+          <Toolbar
+            actions={
+              <span className="roles-toolbar__count">
+                {filteredRoles.length} de {pluralize(roles.length, 'rol', 'roles')}
+              </span>
+            }
+          >
             <div className="search-box">
               <Search size={16} aria-hidden="true" />
               <input
@@ -533,31 +619,34 @@ export const RolesPage: React.FC = () => {
                 </button>
               )}
             </div>
-            <Select
-              className="field-select"
-              value={roleSort}
-              onChange={(event) => setRoleSort(event.target.value as RoleSort)}
-              aria-label="Ordenar roles"
-            >
-              <option value="name">Ordenar por nombre</option>
-              <option value="permissions">Más permisos primero</option>
-              <option value="users">Más usuarios primero</option>
-            </Select>
-            <span className="roles-toolbar__count">
-              {filteredRoles.length} de {pluralize(roles.length, 'rol', 'roles')}
-            </span>
-          </div>
+            {roleQuery && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => setRoleQuery('')}>
+                Limpiar filtros
+              </Button>
+            )}
+          </Toolbar>
 
-          {filteredRoles.length === 0 ? (
-            <EmptyState
-              icon={<ShieldCheck size={24} />}
-              title={roleQuery ? 'No encontramos roles con ese término' : 'Todavía no hay roles registrados'}
-              description={
+          <Card>
+            <DataTable
+              rows={filteredRoles}
+              rowKey={(role) => role.id}
+              tableClassName="data-table data-table--stack table--roles"
+              sort={roleSort}
+              onSortChange={setRoleSort}
+              onRowClick={setDetailRole}
+              activeRowKey={detailRole?.id ?? null}
+              activeFilters={roleFilters}
+              onClearAllFilters={() => setRoleQuery('')}
+              loading={loading}
+              scrollHint="Desliza para ver más columnas →"
+              emptyIcon={<ShieldCheck size={24} />}
+              emptyTitle={roleQuery ? 'No encontramos roles con ese término' : 'Todavía no hay roles registrados'}
+              emptyDescription={
                 roleQuery
                   ? `Ningún rol coincide con «${roleQuery}». Prueba con el nombre, el código o una palabra de la descripción.`
                   : 'Crea el primer rol para empezar a asignar permisos.'
               }
-              action={
+              emptyAction={
                 roleQuery ? (
                   <Button variant="secondary" size="sm" onClick={() => setRoleQuery('')}>
                     Limpiar búsqueda
@@ -568,106 +657,119 @@ export const RolesPage: React.FC = () => {
                   </Button>
                 ) : undefined
               }
+              columns={[
+                {
+                  key: 'name',
+                  label: 'Rol',
+                  sortable: true,
+                  sortBy: 'name',
+                  className: 'cell-strong',
+                  render: (role) => (
+                    <div className="table-person">
+                      <span className="table-avatar" aria-hidden="true">{roleInitials(role.name)}</span>
+                      <div className="table-person__copy">
+                        <span>{formatRoleName(role.name)}</span>
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'description',
+                  label: 'Descripción',
+                  sortable: true,
+                  sortBy: 'description',
+                  className: 'roles-table__desc',
+                  render: (role) => (
+                    <span title={role.description || undefined}>{role.description || '—'}</span>
+                  ),
+                },
+                {
+                  key: 'users',
+                  label: 'Usuarios',
+                  sortable: true,
+                  sortBy: 'users',
+                  render: (role) => <Badge variant="outline" size="sm">{role.usuarios ?? 0}</Badge>,
+                },
+                {
+                  key: 'permissions',
+                  label: 'Permisos',
+                  sortable: true,
+                  sortBy: 'permissions',
+                  render: (role) => <Badge variant="role" size="sm">{role.permissions?.length ?? 0}</Badge>,
+                },
+                {
+                  key: 'actions',
+                  label: 'Acciones',
+                  align: 'center',
+                  render: (role) => {
+                    const protectedRole = isProtectedRole(role.name);
+                    const assigned = (role.usuarios ?? 0) > 0;
+                    const deleteBlocked = protectedRole || assigned;
+                    return (
+                      <div className="action-group">
+                        <button
+                          type="button"
+                          className="action-btn info"
+                          title="Ver detalle"
+                          aria-label={`Ver detalle de ${formatRoleName(role.name)}`}
+                          onClick={() => setDetailRole(role)}
+                        >
+                          <Eye size={15} />
+                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            title="Editar"
+                            aria-label={`Editar ${formatRoleName(role.name)}`}
+                            onClick={() => openEdit(role)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canCreate && (
+                          <button
+                            type="button"
+                            className="action-btn"
+                            title="Duplicar"
+                            aria-label={`Duplicar ${formatRoleName(role.name)}`}
+                            onClick={() => openDuplicate(role)}
+                          >
+                            <Copy size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="action-btn danger"
+                            title={deleteBlocked ? 'No se puede eliminar: rol base o con usuarios asignados' : 'Eliminar'}
+                            aria-label={`Eliminar ${formatRoleName(role.name)}`}
+                            onClick={() => handleDelete(role)}
+                            disabled={deleteBlocked}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  },
+                },
+              ] satisfies DataTableColumn<RoleData>[]}
             />
-          ) : (
-            <Card>
-              <p className="table-scroll-hint">Desliza para ver más columnas →</p>
-              <div className="data-table-wrap">
-                <table className="data-table data-table--stack table--roles">
-                  <colgroup>
-                    <col style={{ width: '24%' }} />
-                    <col style={{ width: '38%' }} />
-                    <col style={{ width: '10%' }} />
-                    <col style={{ width: '10%' }} />
-                    <col style={{ width: '18%' }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th>Rol</th>
-                      <th>Descripción</th>
-                      <th>Usuarios</th>
-                      <th>Permisos</th>
-                      <th style={{ textAlign: 'center' }}>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredRoles.map((role) => {
-                      const protectedRole = isProtectedRole(role.name);
-                      const assigned = (role.usuarios ?? 0) > 0;
-                      const deleteBlocked = protectedRole || assigned;
-                      return (
-                        <tr key={role.id}>
-                          <td className="cell-strong">
-                            <div className="table-person">
-                              <span className="table-avatar" aria-hidden="true">{roleInitials(role.name)}</span>
-                              <div className="table-person__copy">
-                                <span>{formatRoleName(role.name)}</span>
-                              </div>
-                            </div>
-                          </td>
-                          <td title={role.description || undefined} className="roles-table__desc">{role.description || '—'}</td>
-                          <td><Badge variant="outline" size="sm">{role.usuarios ?? 0}</Badge></td>
-                          <td><Badge variant="role" size="sm">{role.permissions?.length ?? 0}</Badge></td>
-                          <td>
-                            <div className="action-group">
-                              <button
-                                type="button"
-                                className="action-btn info"
-                                title="Ver detalle"
-                                aria-label={`Ver detalle de ${formatRoleName(role.name)}`}
-                                onClick={() => setDetailRole(role)}
-                              >
-                                <Eye size={15} />
-                              </button>
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  className="action-btn primary"
-                                  title="Editar"
-                                  aria-label={`Editar ${formatRoleName(role.name)}`}
-                                  onClick={() => openEdit(role)}
-                                >
-                                  <Pencil size={15} />
-                                </button>
-                              )}
-                              {canCreate && (
-                                <button
-                                  type="button"
-                                  className="action-btn"
-                                  title="Duplicar"
-                                  aria-label={`Duplicar ${formatRoleName(role.name)}`}
-                                  onClick={() => openDuplicate(role)}
-                                >
-                                  <Copy size={15} />
-                                </button>
-                              )}
-                              {canDelete && (
-                                <button
-                                  type="button"
-                                  className="action-btn danger"
-                                  title={deleteBlocked ? 'No se puede eliminar: rol base o con usuarios asignados' : 'Eliminar'}
-                                  aria-label={`Eliminar ${formatRoleName(role.name)}`}
-                                  onClick={() => handleDelete(role)}
-                                  disabled={deleteBlocked}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          )}
+          </Card>
         </section>
       ) : (
         <section className="roles-section" aria-label="Catálogo de permisos">
           <Card>
-            <div className="roles-toolbar roles-toolbar--inner">
+            <Toolbar
+              actions={
+                canCreate ? (
+                  <Button size="sm" leftIcon={<Plus size={15} />} onClick={openCreatePerm}>
+                    Nuevo permiso
+                  </Button>
+                ) : undefined
+              }
+            >
               <div className="search-box">
                 <Search size={16} aria-hidden="true" />
                 <input
@@ -701,114 +803,148 @@ export const RolesPage: React.FC = () => {
                   </option>
                 ))}
               </Select>
-              {canCreate && (
-                <Button size="sm" leftIcon={<Plus size={15} />} onClick={openCreatePerm}>
-                  Nuevo permiso
+              {(permQuery || moduleFilter !== 'ALL') && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setPermQuery('');
+                    setModuleFilter('ALL');
+                    setPage(1);
+                  }}
+                >
+                  Limpiar filtros
                 </Button>
               )}
-            </div>
+            </Toolbar>
 
-            <div className="data-table-wrap">
-              <table className="data-table roles-permissions-table">
-                <caption className="sr-only">Permisos del sistema con su módulo, descripción y cantidad de roles que los usan</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Permiso</th>
-                    <th scope="col">Módulo</th>
-                    <th scope="col">Descripción</th>
-                    <th scope="col">Roles</th>
-                    <th scope="col" style={{ textAlign: 'right' }}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagePermissions.map((permission) => {
+            <DataTable
+              rows={pagePermissions}
+              rowKey={(permission) => permission.id}
+              tableClassName="data-table roles-permissions-table"
+              sort={permSort}
+              onSortChange={(nextSort: DataTableSort | null) => {
+                if (nextSort) setPermSort(nextSort);
+                else setPermSort({ key: 'name', direction: 'asc' });
+                setPage(1);
+              }}
+              activeFilters={permFilters}
+              onClearAllFilters={() => {
+                setPermQuery('');
+                setModuleFilter('ALL');
+                setPage(1);
+              }}
+              loading={loading}
+              emptyIcon={<Layers size={22} />}
+              emptyTitle="Sin permisos para mostrar"
+              emptyDescription={
+                permQuery || moduleFilter !== 'ALL'
+                  ? 'Ajusta la búsqueda o el módulo seleccionado para ver otros permisos.'
+                  : 'Aún no hay permisos registrados en el sistema.'
+              }
+              emptyAction={
+                (permQuery || moduleFilter !== 'ALL') ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setPermQuery('');
+                      setModuleFilter('ALL');
+                      setPage(1);
+                    }}
+                  >
+                    Restablecer filtros
+                  </Button>
+                ) : undefined
+              }
+              columns={[
+                {
+                  key: 'name',
+                  label: 'Permiso',
+                  sortable: true,
+                  sortBy: 'name',
+                  render: (permission) => (
+                    <div className="roles-permission">
+                      <span className="cell-strong">{formatPermissionName(permission.name)}</span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'module',
+                  label: 'Módulo',
+                  sortable: true,
+                  sortBy: 'module',
+                  render: (permission) => (
+                    <Badge variant="info" size="sm">{formatModuleName(permission.module)}</Badge>
+                  ),
+                },
+                {
+                  key: 'description',
+                  label: 'Descripción',
+                  sortable: true,
+                  sortBy: 'description',
+                  render: (permission) => permission.description,
+                },
+                {
+                  key: 'usage',
+                  label: 'Roles',
+                  sortable: true,
+                  sortBy: 'usage',
+                  render: (permission) => {
                     const usage = permissionUsage.get(permission.id) ?? 0;
                     return (
-                      <tr key={permission.id}>
-                        <td>
-                          <div className="roles-permission">
-                            <span className="cell-strong">{formatPermissionName(permission.name)}</span>
-                          </div>
-                        </td>
-                        <td>
-                          <Badge variant="info" size="sm">{formatModuleName(permission.module)}</Badge>
-                        </td>
-                        <td>{permission.description}</td>
-                        <td>
-                          <span className="roles-usage" title={`${usage} roles usan este permiso`}>
-                            <Users size={14} aria-hidden="true" />
-                            {usage}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="action-group" style={{ justifyContent: 'flex-end' }}>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                className="action-btn primary"
-                                title="Editar permiso"
-                                aria-label={`Editar ${formatPermissionName(permission.name)}`}
-                                onClick={() => openEditPerm(permission)}
-                              >
-                                <Pencil size={15} />
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                className="action-btn danger"
-                                title="Eliminar permiso"
-                                aria-label={`Eliminar ${formatPermissionName(permission.name)}`}
-                                onClick={() => handleDeletePerm(permission)}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
+                      <span className="roles-usage" title={`${usage} roles usan este permiso`}>
+                        <Users size={14} aria-hidden="true" />
+                        {usage}
+                      </span>
                     );
-                  })}
-                  {pagePermissions.length === 0 && (
-                    <tr>
-                      <td colSpan={5}>
-                        <EmptyState
-                          icon={<Layers size={22} />}
-                          title="Sin permisos para mostrar"
-                          description={
-                            permQuery || moduleFilter !== 'ALL'
-                              ? 'Ajusta la búsqueda o el módulo seleccionado para ver otros permisos.'
-                              : 'Aún no hay permisos registrados en el sistema.'
-                          }
-                          action={
-                            (permQuery || moduleFilter !== 'ALL') && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                  setPermQuery('');
-                                  setModuleFilter('ALL');
-                                  setPage(1);
-                                }}
-                              >
-                                Restablecer filtros
-                              </Button>
-                            )
-                          }
-                        />
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  },
+                },
+                {
+                  key: 'actions',
+                  label: 'Acciones',
+                  align: 'right',
+                  render: (permission) => (
+                    <div className="action-group" style={{ justifyContent: 'flex-end' }}>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="action-btn primary"
+                          title="Editar permiso"
+                          aria-label={`Editar ${formatPermissionName(permission.name)}`}
+                          onClick={() => openEditPerm(permission)}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          className="action-btn danger"
+                          title="Eliminar permiso"
+                          aria-label={`Eliminar ${formatPermissionName(permission.name)}`}
+                          onClick={() => handleDeletePerm(permission)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      )}
+                    </div>
+                  ),
+                },
+              ] satisfies DataTableColumn<PermissionData>[]}
+            />
 
             <Pagination
               page={safePage}
-              pageSize={PAGE_SIZE}
+              pageSize={permPageSize}
               total={filteredPermissions.length}
               onChange={setPage}
               itemLabel="permisos"
+              onPageSizeChange={(nextSize) => {
+                setPermPageSize(nextSize);
+                setPage(1);
+              }}
             />
           </Card>
         </section>
@@ -834,6 +970,7 @@ export const RolesPage: React.FC = () => {
           }
           icon={<ShieldCheck size={21} />}
           size="lg"
+          isDirty={roleModalDirty}
           onClose={() => setRoleModalOpen(false)}
         >
           <form
@@ -842,8 +979,9 @@ export const RolesPage: React.FC = () => {
             onSubmit={handleSave}
           >
             {formError && (
-              <div className="roles-form__error" role="alert">
-                {formError}
+              <div className="form-error-banner" role="alert">
+                <AlertCircle size={15} />
+                <span>{formError}</span>
               </div>
             )}
             <FormSummary
@@ -888,10 +1026,15 @@ export const RolesPage: React.FC = () => {
                 <>
                   <h4 className="modal-step-title"><ShieldCheck size={15} /> Identidad del rol</h4>
                   <div className="modal-field-grid">
-                    <div>
-                      <label htmlFor="role-name" className="field-label">
-                        <ShieldCheck size={13} aria-hidden="true" /> Nombre del rol
-                      </label>
+                    <FormField
+                      label="Nombre del rol"
+                      htmlFor="role-name"
+                      icon={<ShieldCheck size={13} aria-hidden="true" />}
+                      required
+                      valid={form.name.trim().replace(/^ROLE_/i, '').length >= 3 && !formFieldErrors.name}
+                      error={formFieldErrors.name}
+                      hint="El identificador interno se genera automáticamente a partir del nombre."
+                    >
                       <input
                         id="role-name"
                         className="roles-input"
@@ -912,15 +1055,16 @@ export const RolesPage: React.FC = () => {
                         }}
                         placeholder="Ej. Supervisor de sede"
                       />
-                      {formFieldErrors.name && <span className="field-error" role="alert">{formFieldErrors.name}</span>}
-                      <span className="roles-form__hint">
-                        El identificador interno se genera automáticamente a partir del nombre.
-                      </span>
-                    </div>
-                    <div>
-                      <label htmlFor="role-description" className="field-label">
-                        <FileText size={13} aria-hidden="true" /> Descripción
-                      </label>
+                    </FormField>
+                    <FormField
+                      label="Descripción"
+                      htmlFor="role-description"
+                      icon={<FileText size={13} aria-hidden="true" />}
+                      required
+                      valid={form.description.trim().length > 0 && !formFieldErrors.description}
+                      error={formFieldErrors.description}
+                      hint="Se muestra en la tarjeta del rol."
+                    >
                       <input
                         id="role-description"
                         className="roles-input"
@@ -939,9 +1083,7 @@ export const RolesPage: React.FC = () => {
                         }}
                         placeholder="Ej. Gestiona sedes y consulta reportes institucionales"
                       />
-                      {formFieldErrors.description && <span className="field-error" role="alert">{formFieldErrors.description}</span>}
-                      <span className="roles-form__hint">Se muestra en la tarjeta del rol.</span>
-                    </div>
+                    </FormField>
                   </div>
                   <p className="field-hint">El nombre y la descripción se usan en el catálogo de roles y en la asignación a cuentas.</p>
                 </>
@@ -1032,19 +1174,26 @@ export const RolesPage: React.FC = () => {
           title={editingPermission ? 'Editar permiso' : 'Nuevo permiso'}
           subtitle="Los permisos se agrupan por módulo y se asignan desde el rol."
           icon={<Key size={21} color="var(--accent-cyan)" />}
+          isDirty={permModalDirty}
           onClose={() => setPermModalOpen(false)}
           size="md"
         >
           <form className="roles-form" onSubmit={handleSavePerm}>
             {permFormError && (
-              <div className="roles-form__error" role="alert">
-                {permFormError}
+              <div className="form-error-banner" role="alert">
+                <AlertCircle size={15} />
+                <span>{permFormError}</span>
               </div>
             )}
 
             <div className="roles-form__row">
-              <div>
-                <label htmlFor="permission-module" className="field-label">Módulo</label>
+              <FormField
+                label="Módulo"
+                htmlFor="permission-module"
+                required
+                valid={Boolean(permForm.module)}
+                hint="Agrupa el permiso dentro del catálogo."
+              >
                 <Select
                   id="permission-module"
                   className="roles-input"
@@ -1060,10 +1209,14 @@ export const RolesPage: React.FC = () => {
                     <option value={permForm.module}>{formatModuleName(permForm.module)}</option>
                   )}
                 </Select>
-                <span className="roles-form__hint">Agrupa el permiso dentro del catálogo.</span>
-              </div>
-              <div>
-                <label htmlFor="permission-action" className="field-label">Acción</label>
+              </FormField>
+              <FormField
+                label="Acción"
+                htmlFor="permission-action"
+                required
+                valid={Boolean(permForm.action)}
+                hint={`Se mostrará como «${formatPermissionName(`${permForm.module}_${permForm.action}`)}».`}
+              >
                 <Select
                   id="permission-action"
                   className="roles-input"
@@ -1078,14 +1231,16 @@ export const RolesPage: React.FC = () => {
                     <option value={permForm.action}>{formatPermissionAction(`${permForm.module}_${permForm.action}`)}</option>
                   )}
                 </Select>
-                <span className="roles-form__hint">
-                  Se mostrará como «{formatPermissionName(`${permForm.module}_${permForm.action}`)}».
-                </span>
-              </div>
+              </FormField>
             </div>
 
-            <div>
-              <label htmlFor="permission-description" className="field-label">Descripción</label>
+            <FormField
+              label="Descripción"
+              htmlFor="permission-description"
+              required
+              valid={permForm.description.trim().length > 0}
+              hint="Explica en una frase qué habilita este permiso."
+            >
               <input
                 id="permission-description"
                 className="roles-input"
@@ -1095,8 +1250,7 @@ export const RolesPage: React.FC = () => {
                 onChange={(event) => setPermForm((current) => ({ ...current, description: event.target.value }))}
                 placeholder="Permite registrar nuevos cursos"
               />
-              <span className="roles-form__hint">Explica en una frase qué habilita este permiso.</span>
-            </div>
+            </FormField>
 
             <footer className="roles-form__footer">
               <Button type="button" variant="secondary" onClick={() => setPermModalOpen(false)}>

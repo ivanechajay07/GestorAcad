@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -24,6 +25,15 @@ public interface RepositorioRegistroAuditoria extends JpaRepository<RegistroAudi
     Page<RegistroAuditoria> findByModule(String module, Pageable pageable);
     Page<RegistroAuditoria> findByAction(AccionAuditoria action, Pageable pageable);
     Page<RegistroAuditoria> findByTimestampBetween(LocalDateTime start, LocalDateTime end, Pageable pageable);
+
+    @Query("SELECT r FROM RegistroAuditoria r "
+            + "WHERE r.result = 'SUCCESS' AND ("
+            + "(r.entityName IN ('tb_calificaciones', 'tb_evaluaciones') AND r.entityId IN :evaluationIds) "
+            + "OR (r.entityName = 'tb_actas' AND r.entityId = :actaId)"
+            + ") ORDER BY r.timestamp DESC")
+    List<RegistroAuditoria> findSectionHistory(@Param("evaluationIds") Collection<Long> evaluationIds,
+                                               @Param("actaId") Long actaId,
+                                               Pageable pageable);
 
     /**
      * Obtiene únicamente las marcas de tiempo posteriores a {@code desde}.

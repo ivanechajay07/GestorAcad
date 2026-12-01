@@ -20,6 +20,14 @@ public interface RepositorioAsignacionDocente extends JpaRepository<AsignacionDo
 
     boolean existsByTeacherIdAndPeriodAndCourseCode(Long teacherId, String period, String courseCode);
 
+    boolean existsByTeacherIdAndSectionRefIdAndActiveTrue(Long teacherId, Long sectionId);
+
+    @Query("SELECT a FROM AsignacionDocente a WHERE a.sectionRef.id = :sectionId AND a.active = true")
+    List<AsignacionDocente> findBySectionIdAndActiveTrue(@Param("sectionId") Long sectionId);
+
+    @Query("SELECT a FROM AsignacionDocente a WHERE a.sectionRef.id = :sectionId")
+    List<AsignacionDocente> findBySectionId(@Param("sectionId") Long sectionId);
+
     long countByTeacherIdAndActiveTrue(Long teacherId);
 
     @Query("SELECT COALESCE(SUM(a.theoryHours + a.practiceHours), 0) FROM AsignacionDocente a "

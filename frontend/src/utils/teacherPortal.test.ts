@@ -41,7 +41,7 @@ describe('utilidades del portal docente', () => {
 
   it('calcula los totales de estudiantes, evaluaciones y pendientes', () => {
     const sections = [
-      section({ students: 12, evaluations: 2 }),
+      section({ students: 12, evaluations: 2, pendingSubmissions: 3, pendingJustifications: 2 }),
       section({ id: 2, students: 0, evaluations: 0, actaStatus: 'CERRADA' }),
     ];
 
@@ -50,6 +50,10 @@ describe('utilidades del portal docente', () => {
       evaluations: 2,
       pendingActs: 1,
       withoutStudents: 1,
+      pendingSubmissions: 3,
+      pendingJustifications: 2,
+      sectionsWithGrading: 1,
+      sectionsWithJustifications: 1,
     });
   });
 });

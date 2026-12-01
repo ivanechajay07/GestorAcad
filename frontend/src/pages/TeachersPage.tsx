@@ -13,6 +13,10 @@ import { Modal } from '../components/ui/Modal';
 
 import { PageHeader } from '../components/ui/PageHeader';
 import { FormSummary } from '../components/ui/FormSummary';
+import { FormField } from '../components/ui/FormField';
+import { PasswordInput } from '../components/ui/PasswordInput';
+import { DataTable } from '../components/ui/DataTable';
+import type { ActiveFilterChip, DataTableColumn, DataTableSort } from '../components/ui/DataTable';
 import { DatePicker } from '../components/ui/DatePicker';
 
 import { Pagination } from '../components/ui/Pagination';
@@ -32,6 +36,8 @@ import { useConfirm } from '../contexts/ConfirmContext';
 import { useToast } from '../contexts/ToastContext';
 
 import { teacherService } from '../services/teacherService';
+import { academicService } from '../services/academicService';
+import type { SectionDto } from '../services/academicService';
 import { reportService } from '../services/reportService';
 
 import type {
@@ -59,6 +65,8 @@ import { defaultListViewMode } from '../utils/viewMode';
 import { readImageAsDataUrl } from '../utils/imageUpload';
 
 import { isPasswordSecure } from '../utils/passwordPolicy';
+
+import { downloadCsv } from '../utils/csv';
 
 import {
 
@@ -234,39 +242,7 @@ const TEACHER_FIELD_STEPS: Record<string, number> = {
 
 
 
-const Field: React.FC<{
-
-  label: string;
-
-  children: React.ReactNode;
-
-  hint?: string;
-
-  icon?: React.ReactNode;
-
-  error?: string;
-
-}> = ({ label, children, hint, icon, error }) => (
-
-  <label className={`field${error ? ' field--invalid' : ''}`}>
-
-    <span className="field-label">
-
-      {icon && <span className="field-label__icon" aria-hidden="true">{icon}</span>}
-
-      {label}
-
-    </span>
-
-    {children}
-
-    {error && <span className="field-error" role="alert">{error}</span>}
-
-    {hint && <span className="field-hint">{hint}</span>}
-
-  </label>
-
-);
+const Field = FormField;
 
 
 
@@ -330,11 +306,19 @@ export const TeachersPage: React.FC = () => {
 
   const [page, setPage] = useState(1);
 
-  const PAGE_SIZE = 8;
+  const [pageSize, setPageSize] = useState(8);
 
+  const [sort, setSort] = useState<DataTableSort | null>(null);
 
+  const [selectedIds, setSelectedIds] = useState<Set<string | number>>(new Set());
+
+  const [busyTeacherId, setBusyTeacherId] = useState<number | null>(null);
+
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const [teacherModal, setTeacherModal] = useState(false);
+
+  const [teacherInitialSnapshot, setTeacherInitialSnapshot] = useState('');
 
   const [teacherStep, setTeacherStep] = useState(0);
 
@@ -370,6 +354,14 @@ export const TeachersPage: React.FC = () => {
 
   const [assignments, setAssignments] = useState<TeacherAssignmentDto[]>([]);
 
+  const [sections, setSections] = useState<SectionDto[]>([]);
+
+  const [sectionsLoading, setSectionsLoading] = useState(false);
+
+  const sectionsLoadedRef = useRef(false);
+
+  const sectionsLoadingRef = useRef(false);
+
   const [specialtyForm, setSpecialtyForm] = useState<TeacherSpecialtyDto | null>(null);
 
   const [assignmentForm, setAssignmentForm] = useState<TeacherAssignmentDto | null>(null);
@@ -389,6 +381,10 @@ export const TeachersPage: React.FC = () => {
   const canManageSpecialty = hasPermission('ESPECIALIDAD_CREATE');
 
   const canManageAssignment = hasPermission('ASIGNACION_CREATE');
+
+  const canManageTeacherRecord = canEdit
+    || ['ESPECIALIDAD_CREATE', 'ESPECIALIDAD_EDIT', 'ESPECIALIDAD_DELETE',
+      'ASIGNACION_CREATE', 'ASIGNACION_EDIT', 'ASIGNACION_DELETE'].some(hasPermission);
 
 
 
@@ -518,37 +514,92 @@ export const TeachersPage: React.FC = () => {
 
 
 
-  const filteredTeachers = useMemo(
+  const filteredTeachers = useMemo(() => {
 
-    () =>
+    const list = teachers.filter((t) => {
 
-      teachers.filter((t) => {
+      const term = searchQuery.toLowerCase();
 
-        const term = searchQuery.toLowerCase();
+      const matchesSearch =
 
-        const matchesSearch =
+        !term ||
 
-          !term ||
+        `${t.firstName} ${t.lastName}`.toLowerCase().includes(term) ||
 
-          `${t.firstName} ${t.lastName}`.toLowerCase().includes(term) ||
+        t.code.toLowerCase().includes(term) ||
 
-          t.code.toLowerCase().includes(term) ||
+        (t.department ?? '').toLowerCase().includes(term) ||
 
-          (t.department ?? '').toLowerCase().includes(term) ||
+        (t.email ?? '').toLowerCase().includes(term);
 
-          (t.email ?? '').toLowerCase().includes(term);
+      const matchesFaculty = selectedFaculty === 'ALL' || t.faculty === selectedFaculty;
 
-        const matchesFaculty = selectedFaculty === 'ALL' || t.faculty === selectedFaculty;
+      const matchesCategory = selectedCategory === 'ALL' || t.category === selectedCategory;
 
-        const matchesCategory = selectedCategory === 'ALL' || t.category === selectedCategory;
+      return matchesSearch && matchesFaculty && matchesCategory;
 
-        return matchesSearch && matchesFaculty && matchesCategory;
+    });
 
-      }),
+    if (!sort) return list;
+    const factor = sort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sort.key === 'weeklyLoad') {
+        return ((a.weeklyLoad ?? 0) - (b.weeklyLoad ?? 0)) * factor;
+      }
+      if (sort.key === 'active') {
+        return (((a.active !== false) ? 1 : 0) - ((b.active !== false) ? 1 : 0)) * factor;
+      }
+      const getText = (t: TeacherDto) => {
+        if (sort.key === 'code') return t.code;
+        if (sort.key === 'name') return `${t.firstName} ${t.lastName}`;
+        if (sort.key === 'category') return CATEGORY_LABEL(t.category);
+        if (sort.key === 'faculty') return t.faculty ?? '';
+        return '';
+      };
+      return getText(a).localeCompare(getText(b), 'es', { sensitivity: 'base' }) * factor;
+    });
 
-    [teachers, searchQuery, selectedFaculty, selectedCategory]
+  }, [teachers, searchQuery, selectedFaculty, selectedCategory, sort]);
 
+  const pagedTeachers = useMemo(
+    () => filteredTeachers.slice((page - 1) * pageSize, page * pageSize),
+    [filteredTeachers, page, pageSize]
   );
+
+  const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (searchQuery.trim()) {
+      chips.push({
+        key: 'search',
+        label: 'Búsqueda',
+        value: searchQuery.trim(),
+        onRemove: () => setSearchQuery(''),
+      });
+    }
+    if (selectedFaculty !== 'ALL') {
+      chips.push({
+        key: 'faculty',
+        label: 'Facultad',
+        value: selectedFaculty,
+        onRemove: () => setSelectedFaculty('ALL'),
+      });
+    }
+    if (selectedCategory !== 'ALL') {
+      chips.push({
+        key: 'category',
+        label: 'Categoría',
+        value: CATEGORY_LABEL(selectedCategory),
+        onRemove: () => setSelectedCategory('ALL'),
+      });
+    }
+    return chips;
+  }, [searchQuery, selectedFaculty, selectedCategory]);
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setSelectedFaculty('ALL');
+    setSelectedCategory('ALL');
+  };
 
 
 
@@ -562,7 +613,9 @@ export const TeachersPage: React.FC = () => {
 
     setTeacherStep(0);
 
-    setTeacherForm(teacher ? { ...teacher } : emptyTeacher());
+    const initialForm = teacher ? { ...teacher } : emptyTeacher();
+
+    setTeacherForm(initialForm);
 
     const availableLinks = linkableUsers.filter(
 
@@ -572,7 +625,9 @@ export const TeachersPage: React.FC = () => {
 
     const shouldCreate = !teacher?.userId && availableLinks.length === 0 && canCreateAccounts;
 
-    setAccountMode(shouldCreate ? 'create' : 'link');
+    const nextMode = shouldCreate ? 'create' : 'link';
+
+    setAccountMode(nextMode);
 
     const suggestedUsername = teacher?.code
 
@@ -580,7 +635,7 @@ export const TeachersPage: React.FC = () => {
 
       : '';
 
-    setAccountForm({
+    const initialAccount = {
 
       username: shouldCreate ? suggestedUsername : '',
 
@@ -588,10 +643,26 @@ export const TeachersPage: React.FC = () => {
 
       password: '',
 
-    });
+    };
+
+    setAccountForm(initialAccount);
+    setTeacherInitialSnapshot(JSON.stringify({ form: initialForm, account: initialAccount, mode: nextMode }));
 
     setTeacherModal(true);
 
+  };
+
+  const validateSingleTeacherField = (field: string) => {
+    const errors = validateTeacherStep(teacherStep);
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (errors[field]) {
+        next[field] = errors[field];
+      } else {
+        delete next[field];
+      }
+      return next;
+    });
   };
 
 
@@ -940,7 +1011,9 @@ export const TeachersPage: React.FC = () => {
 
     if (!teacher.id) return;
 
-    const next = teacher.active === false;
+    const teacherId = teacher.id;
+    const previous = teacher.active !== false;
+    const next = !previous;
 
     if (!next) {
 
@@ -960,25 +1033,120 @@ export const TeachersPage: React.FC = () => {
 
     }
 
+    setBusyTeacherId(teacherId);
     try {
 
-      await teacherService.toggleTeacherStatus(teacher.id, next);
+      await teacherService.toggleTeacherStatus(teacherId, next);
 
-      setTeachers((prev) => prev.map((t) => (t.id === teacher.id ? { ...t, active: next } : t)));
+      setTeachers((prev) => prev.map((t) => (t.id === teacherId ? { ...t, active: next } : t)));
 
-      flashSuccess(next ? 'Docente habilitado.' : 'Docente deshabilitado.');
+      toast.success(next ? 'Docente habilitado.' : 'Docente deshabilitado.', {
+        action: {
+          label: 'Deshacer',
+          onClick: async () => {
+            await teacherService.toggleTeacherStatus(teacherId, previous);
+            setTeachers((prev) => prev.map((t) => (t.id === teacherId ? { ...t, active: previous } : t)));
+            toast.info(`Estado restaurado para ${teacher.firstName} ${teacher.lastName}.`);
+          },
+        },
+      });
 
     } catch (err) {
 
       toast.error(errMsg(err, 'Error al cambiar el estado del docente'));
 
+    } finally {
+      setBusyTeacherId(null);
     }
 
+  };
+
+  const handleBulkToggleTeachers = async (targetActive: boolean) => {
+    const targets = teachers.filter((t) => t.id != null && selectedIds.has(t.id) && (t.active !== false) !== targetActive);
+    if (targets.length === 0) {
+      toast.info(targetActive ? 'Los docentes seleccionados ya están activos.' : 'Los docentes seleccionados ya están inactivos.');
+      return;
+    }
+    if (!targetActive) {
+      const ok = await confirm({
+        title: 'Deshabilitar docentes seleccionados',
+        message: `¿Deshabilitar ${targets.length} docente(s) seleccionado(s)?`,
+        confirmLabel: 'Deshabilitar',
+        variant: 'danger',
+      });
+      if (!ok) return;
+    }
+    setBulkBusy(true);
+    try {
+      await Promise.all(targets.map((t) => teacherService.toggleTeacherStatus(t.id!, targetActive)));
+      const targetIds = new Set(targets.map((t) => t.id!));
+      setTeachers((prev) => prev.map((t) => (t.id != null && targetIds.has(t.id) ? { ...t, active: targetActive } : t)));
+      setSelectedIds(new Set());
+      toast.success(`${targets.length} docente(s) ${targetActive ? 'habilitado(s)' : 'deshabilitado(s)'}.`);
+    } catch (err) {
+      toast.error(errMsg(err, 'No se pudo actualizar el lote seleccionado'));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleExportSelectedTeachers = () => {
+    const selectedRows = teachers.filter((t) => t.id != null && selectedIds.has(t.id));
+    if (selectedRows.length === 0) return;
+    downloadCsv(
+      `docentes_seleccion_${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        ['Código', 'Nombres', 'Apellidos', 'Correo', 'Categoría', 'Dedicación', 'Facultad', 'Horas semanales', 'Estado'],
+        ...selectedRows.map((t) => [
+          t.code,
+          t.firstName,
+          t.lastName,
+          t.email ?? '',
+          CATEGORY_LABEL(t.category),
+          t.dedication,
+          t.faculty ?? '',
+          t.weeklyLoad ?? 0,
+          t.active === false ? 'Inactivo' : 'Activo',
+        ]),
+      ],
+      ';'
+    );
+    toast.success(`Exportados ${selectedRows.length} docente(s) seleccionado(s).`);
   };
 
 
 
   /* --------------------- Gestión (especialidades / carga) --------------------- */
+
+  const loadSections = useCallback(async () => {
+
+    if (sectionsLoadedRef.current || sectionsLoadingRef.current) return;
+
+    sectionsLoadingRef.current = true;
+
+    setSectionsLoading(true);
+
+    try {
+
+      const res = await academicService.getSections();
+
+      setSections(res.data.filter((section) => section.active !== false));
+
+      sectionsLoadedRef.current = true;
+
+    } catch (err) {
+
+      setManageError(errMsg(err, 'No se pudieron cargar las secciones reales'));
+
+    } finally {
+
+      sectionsLoadingRef.current = false;
+
+      setSectionsLoading(false);
+
+    }
+
+  }, []);
 
   const openManage = async (teacher: TeacherDto) => {
 
@@ -995,6 +1163,8 @@ export const TeachersPage: React.FC = () => {
     setManageError(null);
 
     setManageLoading(true);
+
+    void loadSections();
 
     try {
 
@@ -1150,6 +1320,46 @@ export const TeachersPage: React.FC = () => {
 
 
 
+  const handleAssignmentSectionChange = (rawSectionId: string) => {
+
+    setAssignmentForm((current) => {
+
+      if (!current) return current;
+
+      if (!rawSectionId) return { ...current, sectionId: null, sectionCode: null, periodCode: null };
+
+      const sectionId = Number(rawSectionId);
+
+      const section = sections.find((item) => item.id === sectionId);
+
+      if (!section) return { ...current, sectionId };
+
+      return {
+
+        ...current,
+
+        sectionId,
+
+        sectionCode: section.code,
+
+        periodCode: section.periodCode ?? current.periodCode,
+
+        period: section.periodCode ?? current.period,
+
+        course: section.courseName ?? current.course,
+
+        courseCode: section.courseCode ?? current.courseCode,
+
+        section: section.code,
+
+        credits: section.credits ?? current.credits,
+
+      };
+
+    });
+
+  };
+
   const handleDeleteAssignment = async (assignment: TeacherAssignmentDto) => {
 
     if (!assignment.id) return;
@@ -1247,6 +1457,8 @@ export const TeachersPage: React.FC = () => {
         setSpecialtyForm(null);
 
         setAssignmentForm(null);
+
+        if (key === 'assignments') void loadSections();
 
       }}
 
@@ -1432,7 +1644,7 @@ export const TeachersPage: React.FC = () => {
 
 
 
-      {loading ? (
+      {loading && viewMode === 'cards' ? (
 
         <LoadingSpinner message="Consultando el claustro docente en la base de datos..." />
 
@@ -1446,7 +1658,7 @@ export const TeachersPage: React.FC = () => {
 
             <div className="stagger" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '18px' }}>
 
-              {filteredTeachers.map((t) => (
+              {pagedTeachers.map((t) => (
 
                 <Card key={t.id} interactive className="card-fill">
 
@@ -1511,9 +1723,9 @@ export const TeachersPage: React.FC = () => {
 
                     <div className="entity-actions">
 
-                      <button type="button" className="ghost-btn info" onClick={() => openManage(t)}>
+                      <button type="button" className="ghost-btn info" onClick={() => openManage(t)} aria-label={`${canManageTeacherRecord ? 'Gestionar' : 'Ver ficha de'} ${t.firstName} ${t.lastName}`}>
 
-                        <BookOpen size={14} /> Gestionar
+                        <BookOpen size={14} /> {canManageTeacherRecord ? 'Gestionar' : 'Ver ficha'}
 
                       </button>
 
@@ -1589,165 +1801,202 @@ export const TeachersPage: React.FC = () => {
 
             <Card>
 
-              <p className="table-scroll-hint">Desliza para ver más columnas →</p>
-
-              <div className="data-table-wrap">
-
-                <table className="data-table data-table--stack table--teachers">
-                  <colgroup>
-                    <col style={{ width: '9%' }} />
-                    <col style={{ width: '29%' }} />
-                    <col style={{ width: '14%' }} />
-                    <col style={{ width: '19%' }} />
-                    <col style={{ width: '8%' }} />
-                    <col style={{ width: '9%' }} />
-                    <col style={{ width: '12%' }} />
-                  </colgroup>
-
-                  <thead>
-
-                    <tr>
-
-                      <th>Código</th>
-
-                      <th>Docente</th>
-
-                      <th>Categoría</th>
-
-                      <th>Facultad</th>
-
-
-                      <th>Horas</th>
-
-                      <th>Estado</th>
-
-                      <th style={{ textAlign: 'center' }}>Acciones</th>
-
-                    </tr>
-
-                  </thead>
-
-                  <tbody>
-
-                    {filteredTeachers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((t) => (
-
-                      <tr key={t.id}>
-
-                        <td className="cell-strong cell-mono table-code">{t.code}</td>
-
-                        <td className="cell-strong">
-                          <div className="table-person">
-                            <span className="table-avatar" aria-hidden="true">
-                              {t.avatar
-                                ? <img src={t.avatar} alt="" />
-                                : (t.firstName?.[0] ?? '') + (t.lastName?.[0] ?? '')}
-                            </span>
-                            <div className="table-person__copy">
-                              <span title={`${t.firstName} ${t.lastName}`}>{t.firstName} {t.lastName}</span>
-                              <small>{t.academicDegree || '—'}</small>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td><Badge variant="outline" size="sm">{CATEGORY_LABEL(t.category)}</Badge></td>
-
-                        <td title={t.faculty || undefined}>{t.faculty || '-'}</td>
-
-
-                        <td style={{ fontWeight: 700, color: 'var(--accent-emerald)' }}>{t.weeklyLoad ?? 0} h</td>
-
-                        <td>
-
-                          <Badge variant={t.active === false ? 'danger' : 'success'} size="sm">{t.active === false ? 'Inactivo' : 'Activo'}</Badge>
-
-                        </td>
-
-                        <td>
-
-                          <div className="action-group">
-
-                            <button type="button" className="action-btn info" title="Gestionar" aria-label="Gestionar" onClick={() => openManage(t)}>
-
-                              <BookOpen size={15} />
-
-                            </button>
-
-                            {canEdit && (
-
-                              <button type="button" className="action-btn primary" title="Editar" aria-label="Editar" onClick={() => openTeacherModal(t)}>
-
-                                <Pencil size={15} />
-
-                              </button>
-
-                            )}
-
-                            <ActionMenu
-
-                              className="action-menu__trigger--sm"
-
-                              label={`Más acciones para ${t.firstName} ${t.lastName}`}
-
-                              items={[
-
-                                {
-
-                                  label: t.active === false ? 'Habilitar' : 'Deshabilitar',
-
-                                  icon: <Power size={14} />,
-
-                                  onClick: () => handleToggleTeacher(t),
-
-                                  hidden: !canEdit,
-
-                                },
-
-                                {
-
-                                  label: 'Eliminar registro',
-
-                                  icon: <Trash2 size={14} />,
-
-                                  onClick: () => handleDeleteTeacher(t),
-
-                                  variant: 'danger',
-
-                                  hidden: !(canDelete && t.active !== false),
-
-                                },
-
-                              ]}
-
-                            />
-
-                          </div>
-
-                        </td>
-
-                      </tr>
-
-                    ))}
-
-                    {filteredTeachers.length === 0 && (
-
-                      <tr>
-
-                        <td colSpan={8} style={{ color: 'var(--text-muted)' }}>No se encontraron docentes.</td>
-
-                      </tr>
-
+              <DataTable<TeacherDto>
+                rows={pagedTeachers}
+                rowKey={(t) => t.id ?? t.code}
+                tableClassName="table--teachers"
+                loading={loading}
+                sort={sort}
+                onSortChange={setSort}
+                selectable={canEdit || canExport}
+                selectedKeys={selectedIds}
+                onToggleRow={(key) => {
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(key)) next.delete(key);
+                    else next.add(key);
+                    return next;
+                  });
+                }}
+                onToggleAll={(checked) => {
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    pagedTeachers.forEach((t) => {
+                      const key = t.id ?? t.code;
+                      if (checked) next.add(key);
+                      else next.delete(key);
+                    });
+                    return next;
+                  });
+                }}
+                onClearSelection={() => setSelectedIds(new Set())}
+                bulkActions={
+                  <>
+                    {canEdit && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={bulkBusy}
+                          isLoading={bulkBusy}
+                          onClick={() => handleBulkToggleTeachers(true)}
+                        >
+                          Habilitar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={bulkBusy}
+                          onClick={() => handleBulkToggleTeachers(false)}
+                        >
+                          Deshabilitar
+                        </Button>
+                      </>
                     )}
+                    <Button size="sm" variant="secondary" leftIcon={<Download size={14} />} onClick={handleExportSelectedTeachers}>
+                      Exportar selección
+                    </Button>
+                  </>
+                }
+                activeFilters={activeFilterChips}
+                onClearAllFilters={clearAllFilters}
+                activeRowKey={manageTeacher?.id ?? null}
+                onRowClick={(t) => openManage(t)}
+                emptyIcon={<GraduationCap size={22} />}
+                emptyTitle={teachers.length === 0 ? 'Sin docentes registrados' : 'Sin coincidencias'}
+                emptyDescription={
+                  teachers.length === 0
+                    ? 'Registra el primer docente desde el botón superior.'
+                    : 'Ajusta o limpia los filtros aplicados para ver más resultados.'
+                }
+                emptyAction={
+                  activeFilterChips.length > 0 ? (
+                    <Button size="sm" variant="ghost" onClick={clearAllFilters}>
+                      Limpiar filtros
+                    </Button>
+                  ) : undefined
+                }
+                columns={[
+                  {
+                    key: 'code',
+                    label: 'Código',
+                    width: '10%',
+                    sortable: true,
+                    cellClassName: 'cell-strong cell-mono table-code',
+                    render: (t) => t.code,
+                  },
+                  {
+                    key: 'name',
+                    label: 'Docente',
+                    width: '28%',
+                    sortable: true,
+                    cellClassName: 'cell-strong',
+                    render: (t) => (
+                      <div className="table-person">
+                        <span className="table-avatar" aria-hidden="true">
+                          {t.avatar
+                            ? <img src={t.avatar} alt="" />
+                            : (t.firstName?.[0] ?? '') + (t.lastName?.[0] ?? '')}
+                        </span>
+                        <div className="table-person__copy">
+                          <span title={`${t.firstName} ${t.lastName}`}>{t.firstName} {t.lastName}</span>
+                          <small>{t.academicDegree || '—'}</small>
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'category',
+                    label: 'Categoría',
+                    width: '15%',
+                    sortable: true,
+                    render: (t) => <Badge variant="outline" size="sm">{CATEGORY_LABEL(t.category)}</Badge>,
+                  },
+                  {
+                    key: 'faculty',
+                    label: 'Facultad',
+                    width: '17%',
+                    sortable: true,
+                    render: (t) => <span title={t.faculty || undefined}>{t.faculty || '—'}</span>,
+                  },
+                  {
+                    key: 'weeklyLoad',
+                    label: 'Horas',
+                    width: '9%',
+                    sortable: true,
+                    render: (t) => <span style={{ fontWeight: 700, color: 'var(--accent-emerald)' }}>{t.weeklyLoad ?? 0} h</span>,
+                  },
+                  {
+                    key: 'active',
+                    label: 'Estado',
+                    width: '9%',
+                    sortable: true,
+                    render: (t) => (
+                      <Badge variant={t.active === false ? 'danger' : 'success'} size="sm">{t.active === false ? 'Inactivo' : 'Activo'}</Badge>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    label: 'Acciones',
+                    width: '12%',
+                    align: 'center',
+                    render: (t) => (
+                      <div className="action-group">
+                        <button type="button" className="action-btn info" title={canManageTeacherRecord ? 'Gestionar' : 'Ver ficha'} aria-label={`${canManageTeacherRecord ? 'Gestionar' : 'Ver ficha de'} ${t.firstName} ${t.lastName}`} onClick={() => openManage(t)}>
+                          <BookOpen size={15} />
+                        </button>
+                        {canEdit && (
+                          <button type="button" className="action-btn primary" title="Editar" aria-label={`Editar ${t.firstName} ${t.lastName}`} onClick={() => openTeacherModal(t)}>
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        <ActionMenu
+                          className="action-menu__trigger--sm"
+                          label={`Más acciones para ${t.firstName} ${t.lastName}`}
+                          items={[
+                            {
+                              label: t.active === false ? 'Habilitar' : 'Deshabilitar',
+                              icon: <Power size={14} />,
+                              onClick: () => handleToggleTeacher(t),
+                              hidden: !canEdit || busyTeacherId === t.id,
+                            },
+                            {
+                              label: 'Eliminar registro',
+                              icon: <Trash2 size={14} />,
+                              onClick: () => handleDeleteTeacher(t),
+                              variant: 'danger',
+                              hidden: !(canDelete && t.active !== false),
+                            },
+                          ]}
+                        />
+                      </div>
+                    ),
+                  },
+                ] as DataTableColumn<TeacherDto>[]}
+              />
 
-                  </tbody>
-
-                </table>
-
-              </div>
-
-              <Pagination page={page} pageSize={PAGE_SIZE} total={filteredTeachers.length} onChange={setPage} itemLabel="docentes" />
+              <Pagination
+                page={page}
+                pageSize={pageSize}
+                total={filteredTeachers.length}
+                onChange={setPage}
+                onPageSizeChange={setPageSize}
+                itemLabel="docentes"
+              />
 
             </Card>
 
+          )}
+
+          {viewMode === 'cards' && filteredTeachers.length > pageSize && (
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={filteredTeachers.length}
+              onChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="docentes"
+            />
           )}
 
         </>
@@ -1769,6 +2018,11 @@ export const TeachersPage: React.FC = () => {
           icon={<GraduationCap size={20} color="var(--primary)" />}
 
           maxWidth="780px"
+
+          isDirty={
+            teacherInitialSnapshot !== '' &&
+            JSON.stringify({ form: teacherForm, account: accountForm, mode: accountMode }) !== teacherInitialSnapshot
+          }
 
           onClose={() => setTeacherModal(false)}
 
@@ -1882,27 +2136,27 @@ export const TeachersPage: React.FC = () => {
                     <h5 className="modal-form-section__title">Identificación</h5>
                   <div className="modal-field-grid">
 
-                    <Field label="Código institucional" icon={<Hash size={13} />} error={fieldErrors.code}>
+                    <Field label="Código institucional" icon={<Hash size={13} />} required valid={Boolean(teacherForm.code.trim()) && teacherForm.code.trim().length <= 20} error={fieldErrors.code}>
 
-                      <input style={inputStyle} required data-autofocus maxLength={20} value={teacherForm.code} onChange={(e) => setTeacherField('code', e.target.value)} placeholder="DOC-202600" />
-
-                    </Field>
-
-                    <Field label="Documento de identidad" icon={<FileText size={13} />} error={fieldErrors.documentId}>
-
-                      <input style={inputStyle} maxLength={20} value={teacherForm.documentId ?? ''} onChange={(e) => setTeacherField('documentId', e.target.value)} placeholder="Ej. 09876543" inputMode="numeric" />
+                      <input style={inputStyle} required data-autofocus maxLength={20} value={teacherForm.code} onChange={(e) => setTeacherField('code', e.target.value)} onBlur={() => validateSingleTeacherField('code')} placeholder="DOC-202600" />
 
                     </Field>
 
-                    <Field label="Nombres" icon={<UserRound size={13} />} error={fieldErrors.firstName}>
+                    <Field label="Documento de identidad" icon={<FileText size={13} />} optional error={fieldErrors.documentId}>
 
-                      <input style={inputStyle} required maxLength={150} value={teacherForm.firstName} onChange={(e) => setTeacherField('firstName', e.target.value)} placeholder="Ej. Carlos Alberto" autoComplete="given-name" />
+                      <input style={inputStyle} maxLength={20} value={teacherForm.documentId ?? ''} onChange={(e) => setTeacherField('documentId', e.target.value)} onBlur={() => validateSingleTeacherField('documentId')} placeholder="Ej. 09876543" inputMode="numeric" />
 
                     </Field>
 
-                    <Field label="Apellidos" icon={<UserRound size={13} />} error={fieldErrors.lastName}>
+                    <Field label="Nombres" icon={<UserRound size={13} />} required valid={teacherForm.firstName.trim().length >= 2} error={fieldErrors.firstName}>
 
-                      <input style={inputStyle} required maxLength={150} value={teacherForm.lastName} onChange={(e) => setTeacherField('lastName', e.target.value)} placeholder="Ej. Santana Ríos" autoComplete="family-name" />
+                      <input style={inputStyle} required maxLength={150} value={teacherForm.firstName} onChange={(e) => setTeacherField('firstName', e.target.value)} onBlur={() => validateSingleTeacherField('firstName')} placeholder="Ej. Carlos Alberto" autoComplete="given-name" />
+
+                    </Field>
+
+                    <Field label="Apellidos" icon={<UserRound size={13} />} required valid={teacherForm.lastName.trim().length >= 2} error={fieldErrors.lastName}>
+
+                      <input style={inputStyle} required maxLength={150} value={teacherForm.lastName} onChange={(e) => setTeacherField('lastName', e.target.value)} onBlur={() => validateSingleTeacherField('lastName')} placeholder="Ej. Santana Ríos" autoComplete="family-name" />
 
                     </Field>
 
@@ -1911,13 +2165,13 @@ export const TeachersPage: React.FC = () => {
                   <div className="modal-form-section">
                     <h5 className="modal-form-section__title">Contacto</h5>
                     <div className="modal-field-grid">
-                    <Field label="Correo institucional" icon={<Mail size={13} />} error={fieldErrors.email}>
+                    <Field label="Correo institucional" icon={<Mail size={13} />} optional valid={Boolean(teacherForm.email?.trim() && EMAIL_PATTERN.test(teacherForm.email.trim()))} error={fieldErrors.email}>
 
-                      <input style={inputStyle} type="email" maxLength={100} value={teacherForm.email ?? ''} onChange={(e) => setTeacherField('email', e.target.value)} placeholder="Ej. nombre@gestoracad.edu" autoComplete="email" />
+                      <input style={inputStyle} type="email" maxLength={100} value={teacherForm.email ?? ''} onChange={(e) => setTeacherField('email', e.target.value)} onBlur={() => validateSingleTeacherField('email')} placeholder="Ej. nombre@gestoracad.edu" autoComplete="email" />
 
                     </Field>
 
-                    <Field label="Teléfono" icon={<Phone size={13} />} error={fieldErrors.phone}>
+                    <Field label="Teléfono" icon={<Phone size={13} />} optional error={fieldErrors.phone}>
 
                       <input style={inputStyle} type="tel" maxLength={25} value={teacherForm.phone ?? ''} onChange={(e) => setTeacherField('phone', e.target.value)} placeholder="Ej. +51 987 654 321" autoComplete="tel" />
 
@@ -1925,7 +2179,7 @@ export const TeachersPage: React.FC = () => {
 
                   </div>
 
-                  <Field label="Dirección" icon={<MapPin size={13} />} error={fieldErrors.address}>
+                  <Field label="Dirección" icon={<MapPin size={13} />} optional error={fieldErrors.address}>
 
                     <input style={inputStyle} maxLength={255} value={teacherForm.address ?? ''} onChange={(e) => setTeacherField('address', e.target.value)} placeholder="Ej. Av. Universitaria 1801, Lima" autoComplete="street-address" />
 
@@ -1946,7 +2200,7 @@ export const TeachersPage: React.FC = () => {
 
                   <div className="modal-field-grid">
 
-                    <Field label="Categoría" icon={<DegreeIcon size={13} />} error={fieldErrors.category}>
+                    <Field label="Categoría" icon={<DegreeIcon size={13} />} required error={fieldErrors.category}>
 
                       <Select style={inputStyle} value={teacherForm.category} onChange={(e) => setTeacherField('category', e.target.value)}>
 
@@ -1956,7 +2210,7 @@ export const TeachersPage: React.FC = () => {
 
                     </Field>
 
-                    <Field label="Dedicación" icon={<Clock size={13} />} error={fieldErrors.dedication}>
+                    <Field label="Dedicación" icon={<Clock size={13} />} required error={fieldErrors.dedication}>
 
                       <Select style={inputStyle} value={teacherForm.dedication} onChange={(e) => setTeacherField('dedication', e.target.value)}>
 
@@ -1966,19 +2220,19 @@ export const TeachersPage: React.FC = () => {
 
                     </Field>
 
-                    <Field label="Grado académico" icon={<DegreeIcon size={13} />} error={fieldErrors.academicDegree}>
+                    <Field label="Grado académico" icon={<DegreeIcon size={13} />} optional error={fieldErrors.academicDegree}>
 
                       <input style={inputStyle} maxLength={200} value={teacherForm.academicDegree ?? ''} onChange={(e) => setTeacherField('academicDegree', e.target.value)} placeholder="Ej. Doctor en Ciencias (Ph.D.)" />
 
                     </Field>
 
-                    <Field label="Título profesional" icon={<BookOpen size={13} />} error={fieldErrors.professionalTitle}>
+                    <Field label="Título profesional" icon={<BookOpen size={13} />} optional error={fieldErrors.professionalTitle}>
 
                       <input style={inputStyle} maxLength={200} value={teacherForm.professionalTitle ?? ''} onChange={(e) => setTeacherField('professionalTitle', e.target.value)} placeholder="Ej. Licenciado en Matemática" />
 
                     </Field>
 
-                    <Field label="Facultad" icon={<Building2 size={13} />} error={fieldErrors.faculty}>
+                    <Field label="Facultad" icon={<Building2 size={13} />} required valid={Boolean(teacherForm.faculty?.trim())} error={fieldErrors.faculty}>
 
                       <Select
 
@@ -2092,7 +2346,7 @@ export const TeachersPage: React.FC = () => {
                       ) : (
                         <>
                           <div className="modal-field-grid">
-                            <Field label="Usuario de acceso" icon={<UserRound size={13} />} error={fieldErrors.accountUsername} hint="Se usará para ingresar al portal.">
+                            <Field label="Usuario de acceso" icon={<UserRound size={13} />} required valid={accountForm.username.trim().length >= 3} error={fieldErrors.accountUsername} hint="Se usará para ingresar al portal.">
                               <input
                                 style={inputStyle}
                                 value={accountForm.username}
@@ -2101,7 +2355,7 @@ export const TeachersPage: React.FC = () => {
                                 autoComplete="username"
                               />
                             </Field>
-                            <Field label="Correo de la cuenta" icon={<Mail size={13} />} error={fieldErrors.accountEmail}>
+                            <Field label="Correo de la cuenta" icon={<Mail size={13} />} required valid={EMAIL_PATTERN.test(accountForm.email.trim())} error={fieldErrors.accountEmail}>
                               <input
                                 style={inputStyle}
                                 type="email"
@@ -2114,13 +2368,13 @@ export const TeachersPage: React.FC = () => {
                             <Field
                               label="Contraseña de acceso"
                               icon={<UserRound size={13} />}
+                              required
+                              valid={isPasswordSecure(accountForm.password)}
                               error={fieldErrors.accountPassword}
-                              hint="Mínimo 8 caracteres, mayúscula, minúscula, número y símbolo."
                             >
-                              <input
-                                style={inputStyle}
-                                type="password"
+                              <PasswordInput
                                 value={accountForm.password}
+                                showRules
                                 onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })}
                                 placeholder="Contraseña segura"
                                 autoComplete="new-password"
@@ -2203,15 +2457,31 @@ export const TeachersPage: React.FC = () => {
 
         <Modal
 
-          title={`Gestión: ${manageTeacher.firstName} ${manageTeacher.lastName}`}
+          title={`${canManageTeacherRecord ? 'Gestión' : 'Ficha'}: ${manageTeacher.firstName} ${manageTeacher.lastName}`}
 
           icon={<BookOpen size={20} color="var(--accent-cyan)" />}
 
-          maxWidth="760px"
+          placement="right"
+
+          maxWidth="660px"
 
           onClose={() => setManageTeacher(null)}
 
         >
+
+          {!canManageTeacherRecord && (
+
+            <div className="readonly-banner" role="status">
+
+              <Badge variant="outline" size="sm">Solo lectura</Badge>
+
+              <span>No tienes permiso para editar esta ficha. Puedes consultar la información registrada.</span>
+
+            </div>
+
+          )}
+
+
 
           {manageError && <div style={{ padding: '10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--status-down-bg)', color: 'var(--status-down)', fontSize: 'var(--text-sm)', marginBottom: '12px' }}>{manageError}</div>}
 
@@ -2387,6 +2657,26 @@ export const TeachersPage: React.FC = () => {
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px' }}>
 
+                        <Field label="Sección real">
+
+                          <Select style={inputStyle} value={assignmentForm.sectionId ?? ''} disabled={sectionsLoading} onChange={(e) => handleAssignmentSectionChange(e.target.value)}>
+
+                            <option value="">— Sin sección (modo legado) —</option>
+
+                            {sections.map((section) => (
+
+                              <option key={section.id} value={section.id}>
+
+                                {section.courseName} — {section.courseCode}-{section.code} — {section.periodCode} — {section.teacherName ?? 'Sin docente'}
+
+                              </option>
+
+                            ))}
+
+                          </Select>
+
+                        </Field>
+
                         <Field label="Periodo">
 
                           <input style={inputStyle} required value={assignmentForm.period} onChange={(e) => setAssignmentForm({ ...assignmentForm, period: e.target.value })} placeholder="2026-I" />
@@ -2441,6 +2731,16 @@ export const TeachersPage: React.FC = () => {
 
                       </div>
 
+                      {!assignmentForm.sectionId && (
+
+                        <div role="status" style={{ padding: '8px 12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--status-warn-bg)', color: 'var(--status-warn-text)', fontSize: 'var(--text-xs)', fontWeight: 600 }}>
+
+                          Sin sección vinculada: la carga lectiva no dará acceso al portal docente.
+
+                        </div>
+
+                      )}
+
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
 
                         <Button type="button" variant="secondary" size="sm" onClick={() => setAssignmentForm(null)}>Cancelar</Button>
@@ -2477,19 +2777,39 @@ export const TeachersPage: React.FC = () => {
 
                       <Layers size={18} color="var(--accent-cyan)" />
 
-                      <div>
+                      <div style={{ minWidth: 0 }}>
 
-                        <div style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--text-main)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
 
-                          {a.course} {a.courseCode ? `(${a.courseCode})` : ''}
+                          <span style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--text-main)' }}>
+
+                            {a.course} {a.courseCode ? `(${a.courseCode})` : ''}
+
+                          </span>
+
+                          <Badge variant={a.sectionCode ? 'success' : 'outline'} size="sm" dot={Boolean(a.sectionCode)}>
+
+                            {a.sectionCode ? 'Vinculada' : 'Sin vínculo'}
+
+                          </Badge>
 
                         </div>
 
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
 
-                          {a.period} · Sección {a.section || '—'} · {a.credits ?? 0} créditos · {a.totalHours ?? 0}h/sem · {ASSIGNMENT_STATUS.find((s) => s.value === a.status)?.label ?? a.status}
+                          {a.period} · Sección {a.sectionCode ?? a.section ?? '—'} · {a.credits ?? 0} créditos · {a.totalHours ?? 0}h/sem · {ASSIGNMENT_STATUS.find((s) => s.value === a.status)?.label ?? a.status}
 
                         </div>
+
+                        {a.sectionCode && (
+
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+
+                            Sección real: {a.courseCode ?? '—'}-{a.sectionCode} · {a.periodCode ?? a.period}
+
+                          </div>
+
+                        )}
 
                       </div>
 

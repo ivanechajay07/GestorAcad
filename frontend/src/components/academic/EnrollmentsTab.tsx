@@ -17,6 +17,7 @@ import { studentService } from '../../services/studentService';
 import type { StudentDto } from '../../services/studentService';
 import {
   AcademicField,
+  AcademicFormError,
   AcademicModal,
   academicErrMsg,
   academicFormatDate,
@@ -251,7 +252,7 @@ export const EnrollmentsTab: React.FC = () => {
         onChange={(key, value) => setColumnFilters((current) => ({ ...current, [key]: value }))}
       />
 
-      <div className="data-table-wrap">
+      <div className="data-table-wrap" role="region" aria-label="Tabla de datos" tabIndex={0}>
         <table className="data-table data-table--stack">
           <colgroup>
           <col style={{ width: '24%' }} />
@@ -338,9 +339,10 @@ export const EnrollmentsTab: React.FC = () => {
           subtitle="Selecciona periodo, sección y estudiante. El sistema valida cupo y créditos."
           icon={<UserCheck size={20} color="var(--primary)" />}
           maxWidth="680px"
+          isDirty={form.studentId > 0 || form.sectionId > 0 || Boolean(form.observation?.trim())}
           onClose={() => setModalOpen(false)}
         >
-          {formError && <div style={{ padding: '10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--status-down-bg)', color: 'var(--status-down)', fontSize: 'var(--text-sm)', marginBottom: '12px' }}>{formError}</div>}
+          <AcademicFormError message={formError} />
           <form onSubmit={handleSave} className="modal-form">
             <FormSummary
               icon={<UserCheck size={18} />}
@@ -354,7 +356,7 @@ export const EnrollmentsTab: React.FC = () => {
               progressLabel="Sección y estudiante"
             />
             <div className="modal-field-grid">
-              <AcademicField label="Periodo">
+              <AcademicField label="Periodo" optional valid={periodFilter > 0}>
                 <Select
                   style={academicInputStyle}
                   value={periodFilter || ''}
@@ -368,7 +370,7 @@ export const EnrollmentsTab: React.FC = () => {
                   {periods.map((p) => <option key={p.id} value={p.id}>{p.code}</option>)}
                 </Select>
               </AcademicField>
-              <AcademicField label="Sección" htmlFor="enrollment-section">
+              <AcademicField label="Sección" htmlFor="enrollment-section" required valid={form.sectionId > 0}>
                 <SearchableSelect
                   id="enrollment-section"
                   value={form.sectionId ? String(form.sectionId) : ''}
@@ -385,7 +387,7 @@ export const EnrollmentsTab: React.FC = () => {
                   }))}
                 />
               </AcademicField>
-              <AcademicField label="Estudiante" htmlFor="enrollment-student">
+              <AcademicField label="Estudiante" htmlFor="enrollment-student" required valid={form.studentId > 0}>
                 <SearchableSelect
                   id="enrollment-student"
                   value={form.studentId ? String(form.studentId) : ''}
@@ -412,7 +414,13 @@ export const EnrollmentsTab: React.FC = () => {
               </div>
             )}
 
-            <AcademicField label="Observación" htmlFor="enrollment-observation" hint="Opcional. Puedes indicar una condición especial o una referencia administrativa.">
+            <AcademicField
+              label="Observación"
+              htmlFor="enrollment-observation"
+              optional
+              valid={Boolean(form.observation?.trim())}
+              hint="Opcional. Puedes indicar una condición especial o una referencia administrativa."
+            >
               <input
                 id="enrollment-observation"
                 style={academicInputStyle}

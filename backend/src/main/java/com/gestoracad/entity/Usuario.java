@@ -72,6 +72,15 @@ public class Usuario extends EntidadBase {
     @Column(name = "ultima_conexion")
     private LocalDateTime lastSeen;
 
+    /**
+     * Versión de los tokens emitidos para la cuenta. Se incluye en el claim
+     * {@code ver} del JWT y se incrementa al cambiar o restablecer la contraseña,
+     * revocando todos los access/refresh tokens previos. Activar o desactivar MFA
+     * no lo modifica para conservar la sesión que realiza el cambio.
+     */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "tb_usuario_rol",
@@ -201,6 +210,14 @@ public class Usuario extends EntidadBase {
 
     public void setLastSeen(LocalDateTime lastSeen) {
         this.lastSeen = lastSeen;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(int tokenVersion) {
+        this.tokenVersion = tokenVersion;
     }
 
     public Set<Rol> getRoles() {

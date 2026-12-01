@@ -89,13 +89,14 @@ export const CoursePrerequisitesModal: React.FC<Props> = ({ course, onClose }) =
       subtitle={course.name}
       icon={<GitBranch size={20} color="var(--primary)" />}
       maxWidth="680px"
+      isDirty={selected > 0}
       onClose={onClose}
     >
       {loading ? (
         <LoadingSpinner message="Cargando prerrequisitos..." />
       ) : (
         <>
-          <div className="data-table-wrap" style={{ marginBottom: '16px' }}>
+          <div className="data-table-wrap" role="region" aria-label="Requisitos del curso" tabIndex={0} style={{ marginBottom: '16px' }}>
             <table className="data-table data-table--stack">
               <colgroup>
               <col style={{ width: '14%' }} />
@@ -133,7 +134,7 @@ export const CoursePrerequisitesModal: React.FC<Props> = ({ course, onClose }) =
           </div>
 
           <form onSubmit={handleAdd} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '10px', alignItems: 'end' }}>
-            <AcademicField label="Agregar curso prerrequisito">
+            <AcademicField label="Agregar curso prerrequisito" required valid={selected > 0}>
               <Select
                 style={academicInputStyle}
                 value={selected || ''}

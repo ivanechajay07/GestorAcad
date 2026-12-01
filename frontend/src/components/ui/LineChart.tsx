@@ -274,7 +274,12 @@ export const LineChart: React.FC<LineChartProps> = ({
         >
           {showTable ? 'Ocultar datos' : 'Ver datos'}
         </button>
-        <div className={showTable ? 'line-chart__table' : 'sr-only'}>
+        <div
+          className={showTable ? 'line-chart__table' : 'sr-only'}
+          role={showTable ? 'region' : undefined}
+          aria-label={showTable ? `Datos de ${title}` : undefined}
+          tabIndex={showTable ? 0 : undefined}
+        >
           <table>
             <caption>{title}</caption>
             <thead>

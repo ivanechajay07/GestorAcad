@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getApiErrorMessage, getApiFieldErrors } from './apiErrors';
+import { getApiErrorMessage, getApiErrorStatus, getApiFieldErrors } from './apiErrors';
 
 describe('apiErrors', () => {
   it('extrae el mapa de errores por campo', () => {
@@ -38,5 +38,12 @@ describe('apiErrors', () => {
     expect(getApiFieldErrors(new Error('fallo de red'))).toEqual({});
     expect(getApiErrorMessage(new Error('fallo de red'), 'Respaldo')).toBe('fallo de red');
     expect(getApiErrorMessage(null, 'Respaldo')).toBe('Respaldo');
+  });
+
+  it('expone el código HTTP sólo cuando la respuesta está disponible', () => {
+    expect(getApiErrorStatus({ response: { status: 404 } })).toBe(404);
+    expect(getApiErrorStatus({ response: { status: 500 } })).toBe(500);
+    expect(getApiErrorStatus(new Error('fallo de red'))).toBeUndefined();
+    expect(getApiErrorStatus(null)).toBeUndefined();
   });
 });

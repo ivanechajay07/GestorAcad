@@ -42,6 +42,24 @@ export const reportService = {
   exportUsers: (): Promise<string> => downloadReport('/v1/reports/users', 'usuarios.csv'),
   exportActa: (sectionId: number): Promise<string> =>
     downloadReport(`/v1/reports/sections/${sectionId}/acta.pdf`, 'acta.pdf', 'application/pdf'),
+  exportTeacherActa: (sectionId: number): Promise<string> =>
+    downloadReport(
+      `/v1/portal/teacher/sections/${sectionId}/acta.pdf`,
+      'acta.pdf',
+      'application/pdf'
+    ),
+  exportSectionReport: (sectionId: number): Promise<string> =>
+    downloadReport(
+      `/v1/portal/teacher/sections/${sectionId}/report.pdf`,
+      'reporte-seccion.pdf',
+      'application/pdf'
+    ),
+  exportGradebookXlsx: (sectionId: number): Promise<string> =>
+    downloadReport(
+      `/v1/portal/teacher/sections/${sectionId}/gradebook.xlsx`,
+      'libreta.xlsx',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    ),
   exportStudentConstancia: (sectionId: number): Promise<string> =>
     downloadReport(
       `/v1/portal/student/sections/${sectionId}/constancia.pdf`,
@@ -50,4 +68,10 @@ export const reportService = {
     ),
   exportStudentReport: (): Promise<string> =>
     downloadReport('/v1/portal/student/report.pdf', 'reporte-avance.pdf', 'application/pdf'),
+  exportStudentEnrollment: (): Promise<string> =>
+    downloadReport(
+      '/v1/portal/student/enrollment.pdf',
+      'constancia-matricula.pdf',
+      'application/pdf'
+    ),
 };

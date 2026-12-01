@@ -52,6 +52,18 @@ public class JustificacionAsistencia extends EntidadBase {
     @Column(name = "fecha_resolucion")
     private LocalDateTime resolvedAt;
 
+    @Column(name = "archivo_nombre", length = 255)
+    private String attachmentName;
+
+    @Column(name = "archivo_ruta", length = 500)
+    private String attachmentPath;
+
+    @Column(name = "archivo_tipo", length = 100)
+    private String attachmentType;
+
+    @Column(name = "archivo_tamanio")
+    private Long attachmentSize;
+
     public Long getId() {
         return id;
     }
@@ -123,4 +135,13 @@ public class JustificacionAsistencia extends EntidadBase {
     public void setResolvedAt(LocalDateTime resolvedAt) {
         this.resolvedAt = resolvedAt;
     }
+
+    public String getAttachmentName() { return attachmentName; }
+    public void setAttachmentName(String attachmentName) { this.attachmentName = attachmentName; }
+    public String getAttachmentPath() { return attachmentPath; }
+    public void setAttachmentPath(String attachmentPath) { this.attachmentPath = attachmentPath; }
+    public String getAttachmentType() { return attachmentType; }
+    public void setAttachmentType(String attachmentType) { this.attachmentType = attachmentType; }
+    public Long getAttachmentSize() { return attachmentSize; }
+    public void setAttachmentSize(Long attachmentSize) { this.attachmentSize = attachmentSize; }
 }

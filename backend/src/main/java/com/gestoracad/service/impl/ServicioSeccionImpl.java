@@ -2,6 +2,7 @@ package com.gestoracad.service.impl;
 
 import com.gestoracad.audit.AccionAuditoria;
 import com.gestoracad.dto.DtoSeccion;
+import com.gestoracad.entity.AsignacionDocente;
 import com.gestoracad.entity.Curso;
 import com.gestoracad.entity.Docente;
 import com.gestoracad.entity.PeriodoAcademico;
@@ -9,6 +10,7 @@ import com.gestoracad.entity.Seccion;
 import com.gestoracad.exception.ExcepcionApi;
 import com.gestoracad.exception.ExcepcionRecursoNoEncontrado;
 import com.gestoracad.mapper.MapeadorSeccion;
+import com.gestoracad.repository.RepositorioAsignacionDocente;
 import com.gestoracad.repository.RepositorioCurso;
 import com.gestoracad.repository.RepositorioDocente;
 import com.gestoracad.repository.RepositorioMatricula;
@@ -20,6 +22,7 @@ import com.gestoracad.service.ServicioSeccion;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -41,6 +44,7 @@ public class ServicioSeccionImpl implements ServicioSeccion {
     private final RepositorioCurso courseRepository;
     private final RepositorioDocente teacherRepository;
     private final RepositorioMatricula enrollmentRepository;
+    private final RepositorioAsignacionDocente assignmentRepository;
     private final MapeadorSeccion sectionMapper;
     private final ServicioAuditoria auditService;
 
@@ -49,6 +53,7 @@ public class ServicioSeccionImpl implements ServicioSeccion {
                                RepositorioCurso courseRepository,
                                RepositorioDocente teacherRepository,
                                RepositorioMatricula enrollmentRepository,
+                               RepositorioAsignacionDocente assignmentRepository,
                                MapeadorSeccion sectionMapper,
                                ServicioAuditoria auditService) {
         this.sectionRepository = sectionRepository;
@@ -56,6 +61,7 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         this.courseRepository = courseRepository;
         this.teacherRepository = teacherRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.assignmentRepository = assignmentRepository;
         this.sectionMapper = sectionMapper;
         this.auditService = auditService;
     }
@@ -90,6 +96,7 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         apply(entity, period, course, teacher, dto, code);
         entity.setActive(true);
         Seccion saved = sectionRepository.save(entity);
+        synchronizeAssignment(saved);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.CREATE, MODULE,
                 "Sección registrada: " + course.getCode() + "-" + code + " (" + period.getCode() + ")",
@@ -116,6 +123,7 @@ public class ServicioSeccionImpl implements ServicioSeccion {
 
         apply(entity, period, course, teacher, dto, code);
         Seccion saved = sectionRepository.save(entity);
+        synchronizeAssignment(saved);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.UPDATE, MODULE,
                 "Sección actualizada: " + course.getCode() + "-" + code + " (" + period.getCode() + ")",
@@ -140,6 +148,7 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         entity.setActive(false);
         entity.setDeletedAt(java.time.LocalDateTime.now());
         sectionRepository.save(entity);
+        deactivateAssignments(entity);
 
         auditService.log(UtilidadesSeguridad.getCurrentUsername(), AccionAuditoria.DELETE, MODULE,
                 "Sección desactivada: " + entity.getCourse().getCode() + "-" + entity.getCode(),
@@ -156,6 +165,61 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         entity.setShift(dto.getShift());
         entity.setClassroom(dto.getClassroom());
         entity.setSchedule(dto.getSchedule());
+    }
+
+    /**
+     * Mantiene la carga académica alineada con la sección. Si cambia el docente,
+     * desactiva la asignación anterior y crea o actualiza la del nuevo titular.
+     */
+    private void synchronizeAssignment(Seccion section) {
+        List<AsignacionDocente> activeAssignments =
+                assignmentRepository.findBySectionIdAndActiveTrue(section.getId());
+        Docente teacher = section.getTeacher();
+        LocalDateTime now = LocalDateTime.now();
+
+        for (AsignacionDocente assignment : activeAssignments) {
+            boolean sameTeacher = teacher != null
+                    && assignment.getTeacher() != null
+                    && assignment.getTeacher().getId().equals(teacher.getId());
+            if (!sameTeacher) {
+                assignment.setActive(false);
+                assignment.setDeletedAt(now);
+                assignmentRepository.save(assignment);
+            }
+        }
+
+        if (teacher == null || section.getPeriod() == null || section.getCourse() == null) {
+            return;
+        }
+
+        AsignacionDocente assignment = activeAssignments.stream()
+                .filter(item -> item.getTeacher() != null
+                        && item.getTeacher().getId().equals(teacher.getId()))
+                .findFirst()
+                .orElseGet(AsignacionDocente::new);
+        assignment.setTeacher(teacher);
+        assignment.setPeriod(section.getPeriod().getCode());
+        assignment.setCourse(section.getCourse().getName());
+        assignment.setCourseCode(section.getCourse().getCode());
+        assignment.setSection(section.getCode());
+        assignment.setCredits(section.getCourse().getCredits());
+        assignment.setTheoryHours(section.getCourse().getTheoryHours());
+        assignment.setPracticeHours(section.getCourse().getPracticeHours());
+        if (assignment.getStatus() == null || assignment.getStatus().isBlank()) {
+            assignment.setStatus("ASIGNADA");
+        }
+        assignment.setActive(true);
+        assignment.setDeletedAt(null);
+        assignmentRepository.save(assignment);
+    }
+
+    private void deactivateAssignments(Seccion section) {
+        LocalDateTime now = LocalDateTime.now();
+        for (AsignacionDocente assignment : assignmentRepository.findBySectionIdAndActiveTrue(section.getId())) {
+            assignment.setActive(false);
+            assignment.setDeletedAt(now);
+            assignmentRepository.save(assignment);
+        }
     }
 
     private PeriodoAcademico resolvePeriod(Long id) {

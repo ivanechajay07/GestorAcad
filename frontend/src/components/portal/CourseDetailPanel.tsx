@@ -3,13 +3,15 @@ import { ClipboardCheck, Clock3, Download, UserRound } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
-import type { PortalCourseDto } from '../../services/portalService';
+import type { PortalCourseDto, PortalGradeDto } from '../../services/portalService';
+import type { TeacherRequestDto } from '../../services/approvalService';
 import {
   attendanceRate,
   courseAverage,
   courseAverageStatus,
   evaluationTypeLabel,
   gradeProgress,
+  reviewStatusSummary,
   totalEvaluationWeight,
 } from '../../utils/portal';
 
@@ -18,7 +20,16 @@ interface CourseDetailPanelProps {
   onDownload?: () => void;
   downloading?: boolean;
   minimumGrade?: number;
+  onOpenRubric?: (evaluationId: number) => void;
+  reviewRequests?: TeacherRequestDto[];
+  onRequestReview?: (grade: PortalGradeDto) => void;
 }
+
+const reviewStatusLabel = (status: string, response?: string | null): string =>
+  reviewStatusSummary(status, response).label;
+
+const reviewStatusVariant = (status: string, response?: string | null): 'success' | 'danger' | 'warning' =>
+  reviewStatusSummary(status, response).variant;
 
 /**
  * Detalle académico de un curso: resumen del acta, asistencia y evaluaciones.
@@ -29,6 +40,9 @@ export const CourseDetailPanel = ({
   onDownload,
   downloading = false,
   minimumGrade = 12,
+  onOpenRubric,
+  reviewRequests = [],
+  onRequestReview,
 }: CourseDetailPanelProps) => {
   const rate = attendanceRate(course);
   const summary = courseAverage(course);
@@ -129,6 +143,12 @@ export const CourseDetailPanel = ({
           {course.grades.map((grade, index) => {
             const pending = grade.score == null;
             const progress = gradeProgress(grade);
+            const reviews = reviewRequests.filter((review) => review.evaluationId === grade.evaluationId);
+            const pendingReview = reviews.find((review) => review.status === 'PENDIENTE');
+            const latestReview = [...reviews].sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            )[0];
+            const visibleReview = pendingReview ?? latestReview;
 
             return (
               <li className="grade-item" key={`${grade.evaluationName}-${index}`}>
@@ -143,6 +163,12 @@ export const CourseDetailPanel = ({
                       Observación: {grade.observation}
                     </span>
                   )}
+                  {visibleReview && (
+                    <span className="grade-item__observation">
+                      Revisión: {reviewStatusLabel(visibleReview.status, visibleReview.response)}
+                      {visibleReview.response ? ` · ${visibleReview.response}` : ''}
+                    </span>
+                  )}
                 </div>
 
                 <div className="grade-item__score">
@@ -153,9 +179,36 @@ export const CourseDetailPanel = ({
                   </span>
                 </div>
 
-                <Badge variant={pending ? 'outline' : 'primary'} size="sm">
-                  {pending ? 'Pendiente' : 'Registrada'}
-                </Badge>
+                <div className="grade-item__status">
+                  <Badge variant={pending ? 'outline' : 'primary'} size="sm">
+                    {pending ? 'Pendiente' : 'Registrada'}
+                  </Badge>
+                  {visibleReview && (
+                    <Badge variant={reviewStatusVariant(visibleReview.status, visibleReview.response)} size="sm">
+                      Revisión {reviewStatusLabel(visibleReview.status, visibleReview.response)}
+                    </Badge>
+                  )}
+                  {onOpenRubric && grade.evaluationId != null && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onOpenRubric(grade.evaluationId as number)}
+                      aria-label={`Ver rúbrica de ${grade.evaluationName}`}
+                    >
+                      Rúbrica
+                    </Button>
+                  )}
+                  {onRequestReview && !pending && !pendingReview && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onRequestReview(grade)}
+                      aria-label={`Solicitar revisión de ${grade.evaluationName}`}
+                    >
+                      Solicitar revisión
+                    </Button>
+                  )}
+                </div>
               </li>
             );
           })}

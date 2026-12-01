@@ -13,7 +13,7 @@ RUN addgroup -S gestoracad && adduser -S gestoracad -G gestoracad
 COPY backend/target/*.jar app.jar
 
 # Asegurar permisos correctos para el usuario gestoracad
-RUN chown -R gestoracad:gestoracad /app
+RUN mkdir -p /app/uploads && chown -R gestoracad:gestoracad /app
 
 USER gestoracad
 

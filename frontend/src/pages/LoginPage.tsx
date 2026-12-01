@@ -1,18 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { useToast } from '../contexts/ToastContext';
 import { tokenStorage } from '../services/tokenStorage';
 import { authService } from '../services/authService';
-import { getApiErrorMessage } from '../utils/apiErrors';
-import { resolveLoginError } from '../utils/loginErrors';
+import { getApiErrorStatus } from '../utils/apiErrors';
+import { resolveLoginError, resolveMfaError } from '../utils/loginErrors';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { Button } from '../components/ui/Button';
 import {
   GraduationCap,
   Lock,
   ShieldCheck,
   ArrowRight,
+  ArrowLeft,
   AlertTriangle,
   Eye,
   EyeOff,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react';
 
 type Phase = 'idle' | 'loading' | 'success';
+type LoginStep = 'credentials' | 'mfa';
 
 const CAPABILITIES = [
   {
@@ -62,11 +64,16 @@ const capitalize = (value: string): string => (value ? value.charAt(0).toLocaleU
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+const RECOVERY_GENERIC_MESSAGE = 'Si el correo está registrado, recibirás instrucciones.';
+const RECOVERY_NETWORK_ERROR =
+  'No se pudo conectar con el servidor. Verifica tu conexión e inténtalo de nuevo.';
+
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, verifyMfa } = useAuth();
   const { mode, toggle } = useTheme();
-  const toast = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  useDocumentTitle('Iniciar sesión');
 
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -75,9 +82,17 @@ export const LoginPage: React.FC = () => {
   const [remember, setRemember] = useState(() => tokenStorage.isPersistent());
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
-  const [forgotOpen, setForgotOpen] = useState(false);
+  const [step, setStep] = useState<LoginStep>('credentials');
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [verifyingMfa, setVerifyingMfa] = useState(false);
+  const mfaInputRef = useRef<HTMLInputElement>(null);
+  const [forgotOpen, setForgotOpen] = useState(() => searchParams.get('recuperar') === '1');
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [recoverySending, setRecoverySending] = useState(false);
+  const [recoverySent, setRecoverySent] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
   const [now, setNow] = useState<Date>(() => new Date());
   useEffect(() => {
@@ -102,6 +117,19 @@ export const LoginPage: React.FC = () => {
 
   const isBusy = phase !== 'idle';
   const canSubmit = usernameOrEmail.trim().length > 0 && password.length > 0;
+  const canVerify = mfaCode.trim().length > 0;
+
+  // Al entrar al segundo paso, el foco debe estar en el código para continuar
+  // sin usar el ratón.
+  useEffect(() => {
+    if (step !== 'mfa') return;
+    const id = window.setTimeout(() => mfaInputRef.current?.focus(), 0);
+    return () => window.clearTimeout(id);
+  }, [step]);
+
+  const redirectToDashboard = () => {
+    window.setTimeout(() => navigate('/dashboard', { replace: true }), 1200);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,28 +141,86 @@ export const LoginPage: React.FC = () => {
     }
     setPhase('loading');
     try {
-      await login(usernameOrEmail.trim(), password, remember);
+      const result = await login(usernameOrEmail.trim(), password, remember);
+      if (result.mfaRequired) {
+        setMfaToken(result.mfaToken);
+        setMfaCode('');
+        setMfaError(null);
+        setStep('mfa');
+        setPhase('idle');
+        return;
+      }
       setPhase('success');
-      window.setTimeout(() => navigate('/dashboard', { replace: true }), 1200);
+      redirectToDashboard();
     } catch (err) {
       setError(resolveLoginError(err));
       setPhase('idle');
     }
   };
 
+  const handleMfaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (verifyingMfa || phase !== 'idle') return;
+    setMfaError(null);
+    if (!mfaToken) {
+      setMfaError('La verificación expiró. Vuelve a ingresar tus credenciales.');
+      setStep('credentials');
+      return;
+    }
+    if (!canVerify) {
+      setMfaError('Ingresa el código de verificación para continuar.');
+      return;
+    }
+
+    setVerifyingMfa(true);
+    try {
+      await verifyMfa(mfaToken, mfaCode.trim(), remember);
+      setPhase('success');
+      redirectToDashboard();
+    } catch (err) {
+      setMfaError(resolveMfaError(err));
+      setMfaCode('');
+      window.setTimeout(() => mfaInputRef.current?.focus(), 0);
+    } finally {
+      setVerifyingMfa(false);
+    }
+  };
+
+  const backToCredentials = () => {
+    if (verifyingMfa) return;
+    setStep('credentials');
+    setMfaToken(null);
+    setMfaCode('');
+    setMfaError(null);
+    setPhase('idle');
+  };
+
+  const openForgot = () => {
+    setRecoverySent(false);
+    setRecoveryError(null);
+    setForgotOpen(true);
+  };
+
+  const closeForgot = () => {
+    setForgotOpen(false);
+  };
+
   const handleRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (recoverySending) return;
+    setRecoveryError(null);
     setRecoverySending(true);
     try {
-      await authService.requestPasswordReset(recoveryEmail.trim());
-      setForgotOpen(false);
-      setRecoveryEmail('');
-      toast.info('Si el correo está registrado, el administrador enviará las instrucciones de restablecimiento.', {
-        title: 'Solicitud registrada',
-      });
+      await authService.forgotPassword(recoveryEmail.trim());
+      setRecoverySent(true);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'No se pudo registrar la solicitud de recuperación.'));
+      // Un error de red sí se informa; cualquier respuesta del backend se trata
+      // como éxito genérico para no revelar si el correo está registrado.
+      if (getApiErrorStatus(err) === undefined) {
+        setRecoveryError(RECOVERY_NETWORK_ERROR);
+      } else {
+        setRecoverySent(true);
+      }
     } finally {
       setRecoverySending(false);
     }
@@ -261,18 +347,89 @@ export const LoginPage: React.FC = () => {
                 <ShieldCheck size={13} aria-hidden="true" />
                 Acceso seguro
               </span>
-              <h2 id="login-title">Iniciar sesión</h2>
-              <p>Usa tus credenciales institucionales para continuar.</p>
+              <h2 id="login-title">
+                {step === 'mfa' ? 'Verificación en dos pasos' : 'Iniciar sesión'}
+              </h2>
+              <p>
+                {step === 'mfa'
+                  ? 'Ingresa el código de tu aplicación autenticadora para completar el acceso.'
+                  : 'Usa tus credenciales institucionales para continuar.'}
+              </p>
             </div>
 
-            {error && (
-              <div id="login-error" role="alert" className="login-error">
-                <AlertTriangle size={16} aria-hidden="true" />
-                <span>{error}</span>
-              </div>
-            )}
+            {step === 'mfa' ? (
+              <form className="login-form-body" onSubmit={handleMfaSubmit} aria-busy={verifyingMfa} noValidate>
+                <p className="login-mfa-hint">
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  Abre tu app autenticadora y usa el código actual de 6 dígitos. También puedes
+                  ingresar uno de tus códigos de recuperación.
+                </p>
 
-            <form className="login-form-body" onSubmit={handleSubmit} aria-busy={isBusy}>
+                {mfaError && (
+                  <div id="login-mfa-error" role="alert" className="login-error">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>{mfaError}</span>
+                  </div>
+                )}
+
+                <div className="login-field">
+                  <label className="field-label" htmlFor="login-mfa-code">
+                    Código de verificación
+                  </label>
+                  <div className={`login-input${mfaError ? ' has-error' : ''}`}>
+                    <ShieldCheck size={17} className="login-input-icon" aria-hidden="true" />
+                    <input
+                      id="login-mfa-code"
+                      name="mfaCode"
+                      ref={mfaInputRef}
+                      type="text"
+                      value={mfaCode}
+                      onChange={(e) => {
+                        setMfaCode(e.target.value);
+                        if (mfaError) setMfaError(null);
+                      }}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      maxLength={32}
+                      placeholder="123456 o código de recuperación"
+                      aria-invalid={!!mfaError}
+                      aria-describedby={mfaError ? 'login-mfa-error' : 'login-mfa-hint'}
+                      required
+                    />
+                  </div>
+                  <p id="login-mfa-hint" className="field-hint">
+                    El código cambia cada 30 segundos. Los códigos de recuperación solo se usan una vez.
+                  </p>
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  className="login-submit"
+                  isLoading={verifyingMfa}
+                  disabled={!canVerify}
+                  rightIcon={<ArrowRight size={18} />}
+                >
+                  Verificar
+                </Button>
+
+                <button type="button" className="login-link login-mfa-back" onClick={backToCredentials} disabled={verifyingMfa}>
+                  <ArrowLeft size={14} aria-hidden="true" /> Volver
+                </button>
+              </form>
+            ) : (
+              <>
+                {error && (
+                  <div id="login-error" role="alert" className="login-error">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <form className="login-form-body" onSubmit={handleSubmit} aria-busy={isBusy}>
               <div className="login-field">
                 <label className="field-label" htmlFor="login-username">
                   Usuario o correo institucional
@@ -308,7 +465,7 @@ export const LoginPage: React.FC = () => {
                   <button
                     type="button"
                     className="login-link"
-                    onClick={() => setForgotOpen(true)}
+                    onClick={openForgot}
                   >
                     ¿Olvidaste tu contraseña?
                   </button>
@@ -386,7 +543,9 @@ export const LoginPage: React.FC = () => {
                 <Users size={13} aria-hidden="true" />
                 Docentes y estudiantes ingresan con la cuenta institucional asignada a su ficha.
               </p>
-            </form>
+                </form>
+              </>
+            )}
 
             <div className="login-trust">
               <span>
@@ -411,7 +570,7 @@ export const LoginPage: React.FC = () => {
       {forgotOpen && (
         <div
           className="login-modal-backdrop"
-          onClick={() => setForgotOpen(false)}
+          onClick={closeForgot}
           role="presentation"
         >
           <div
@@ -430,42 +589,68 @@ export const LoginPage: React.FC = () => {
               <div>
                 <h3 id="login-recovery-title">Recuperar contraseña</h3>
                 <p id="login-recovery-desc">
-                  Ingresa tu correo institucional. El administrador del sistema validará la solicitud y
-                  enviará las instrucciones de restablecimiento.
+                  Ingresa tu correo institucional y te enviaremos las instrucciones para restablecer tu
+                  contraseña.
                 </p>
               </div>
             </div>
-            <form className="login-modal-form" onSubmit={handleRecovery}>
-              <div className="login-field">
-                <label className="field-label" htmlFor="login-recovery-email">
-                  Correo institucional
-                </label>
-                <div className="login-input">
-                  <Mail size={17} className="login-input-icon" aria-hidden="true" />
-                  <input
-                    id="login-recovery-email"
-                    name="email"
-                    type="email"
-                    value={recoveryEmail}
-                    onChange={(e) => setRecoveryEmail(e.target.value)}
-                    placeholder="usuario@gestoracad.edu"
-                    autoComplete="email"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    autoFocus
-                    required
-                  />
+            {recoverySent ? (
+              <>
+                <div className="login-success" role="status">
+                  <Check size={18} aria-hidden="true" />
+                  <div>
+                    <strong>Revisa tu correo</strong>
+                    <p>{RECOVERY_GENERIC_MESSAGE}</p>
+                  </div>
                 </div>
-              </div>
-              <div className="login-modal-actions">
-                <Button type="button" variant="secondary" onClick={() => setForgotOpen(false)} disabled={recoverySending}>
-                  Cancelar
-                </Button>
-                <Button type="submit" variant="primary" leftIcon={<Mail size={16} />} isLoading={recoverySending}>
-                  Enviar solicitud
-                </Button>
-              </div>
-            </form>
+                <div className="login-modal-actions">
+                  <Button type="button" variant="primary" onClick={closeForgot}>
+                    Volver al inicio de sesión
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <form className="login-modal-form" onSubmit={handleRecovery}>
+                {recoveryError && (
+                  <div className="login-error" role="alert">
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <span>{recoveryError}</span>
+                  </div>
+                )}
+                <div className="login-field">
+                  <label className="field-label" htmlFor="login-recovery-email">
+                    Correo institucional
+                  </label>
+                  <div className="login-input">
+                    <Mail size={17} className="login-input-icon" aria-hidden="true" />
+                    <input
+                      id="login-recovery-email"
+                      name="email"
+                      type="email"
+                      value={recoveryEmail}
+                      onChange={(e) => {
+                        setRecoveryEmail(e.target.value);
+                        if (recoveryError) setRecoveryError(null);
+                      }}
+                      placeholder="usuario@gestoracad.edu"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      autoFocus
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="login-modal-actions">
+                  <Button type="button" variant="secondary" onClick={closeForgot} disabled={recoverySending}>
+                    Cancelar
+                  </Button>
+                  <Button type="submit" variant="primary" leftIcon={<Mail size={16} />} isLoading={recoverySending}>
+                    Enviar solicitud
+                  </Button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

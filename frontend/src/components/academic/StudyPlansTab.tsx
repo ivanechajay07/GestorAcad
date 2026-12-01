@@ -2,10 +2,17 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Select } from '../ui/Select';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import {
+  DataTable,
+  type ActiveFilterChip,
+  type DataTableColumn,
+  type DataTableSort,
+} from '../ui/DataTable';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { EmptyState } from '../ui/EmptyState';
 import { SectionHeader } from '../ui/SectionHeader';
 import { FormSummary } from '../ui/FormSummary';
+import { Toolbar } from '../ui/Toolbar';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -31,6 +38,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
 } from 'lucide-react';
 
@@ -60,6 +68,9 @@ export const StudyPlansTab: React.FC = () => {
 
   const [planModal, setPlanModal] = useState(false);
   const [planForm, setPlanForm] = useState<StudyPlanDto>(emptyPlan());
+  const [planSnapshot, setPlanSnapshot] = useState('');
+  const [planQuery, setPlanQuery] = useState('');
+  const [planSort, setPlanSort] = useState<DataTableSort | null>({ key: 'code', direction: 'asc' });
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -101,7 +112,9 @@ export const StudyPlansTab: React.FC = () => {
 
   const openPlanModal = (plan?: StudyPlanDto) => {
     setFormError(null);
-    setPlanForm(plan ? { ...plan } : emptyPlan());
+    const next = plan ? { ...plan } : emptyPlan();
+    setPlanForm(next);
+    setPlanSnapshot(JSON.stringify(next));
     setPlanModal(true);
   };
 
@@ -203,6 +216,51 @@ export const StudyPlansTab: React.FC = () => {
     }
   };
 
+  const visiblePlans = useMemo(() => {
+    const term = planQuery.trim().toLocaleLowerCase();
+    const list = plans.filter((plan) => {
+      if (!term) return true;
+      return `${plan.code} ${plan.name} ${plan.careerName ?? ''} ${plan.year}`
+        .toLocaleLowerCase()
+        .includes(term);
+    });
+    const activeSort = planSort ?? { key: 'code', direction: 'asc' };
+    const factor = activeSort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (activeSort.key) {
+        case 'name':
+          return a.name.localeCompare(b.name, 'es') * factor;
+        case 'careerName':
+          return (a.careerName ?? '').localeCompare(b.careerName ?? '', 'es') * factor;
+        case 'year':
+          return (a.year - b.year) * factor;
+        case 'courseCount':
+          return ((a.courseCount ?? 0) - (b.courseCount ?? 0)) * factor;
+        case 'totalCredits':
+          return ((a.totalCredits ?? 0) - (b.totalCredits ?? 0)) * factor;
+        case 'active':
+          return ((a.active === false ? 0 : 1) - (b.active === false ? 0 : 1)) * factor;
+        case 'code':
+        default:
+          return a.code.localeCompare(b.code, 'es') * factor;
+      }
+    });
+  }, [plans, planQuery, planSort]);
+
+  const planFilters = useMemo<ActiveFilterChip[]>(() => {
+    if (!planQuery.trim()) return [];
+    return [
+      {
+        key: 'query',
+        label: 'Búsqueda',
+        value: planQuery.trim(),
+        onRemove: () => setPlanQuery(''),
+      },
+    ];
+  }, [planQuery]);
+
+  const planModalDirty = planModal && JSON.stringify(planForm) !== planSnapshot;
+
   if (loading) {
     return <LoadingSpinner message="Consultando planes de estudio..." />;
   }
@@ -213,7 +271,7 @@ export const StudyPlansTab: React.FC = () => {
         compact
         icon={<ClipboardList size={18} />}
         eyebrow="Currículo"
-        title={`Planes de estudio (${plans.length})`}
+        title={`Planes de estudio (${visiblePlans.length})`}
         description="Malla curricular, cursos y créditos por carrera."
         aside={
           <>
@@ -223,80 +281,133 @@ export const StudyPlansTab: React.FC = () => {
         }
       />
 
-      <div className="data-table-wrap">
-        <table className="data-table data-table--stack">
-          <colgroup>
-          <col style={{ width: '9%' }} />
-          <col style={{ width: '24%' }} />
-          <col style={{ width: '24%' }} />
-          <col style={{ width: '7%' }} />
-          <col style={{ width: '8%' }} />
-          <col style={{ width: '8%' }} />
-          <col style={{ width: '9%' }} />
-          <col style={{ width: '11%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Código</th>
-              <th>Plan</th>
-              <th>Carrera</th>
-              <th>Año</th>
-              <th>Cursos</th>
-              <th>Créditos</th>
-              <th>Estado</th>
-              <th style={{ textAlign: 'center' }}>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plans.map((plan) => (
-              <tr key={plan.id}>
-                <td className="cell-strong cell-mono">{plan.code}</td>
-                <td>{plan.name}</td>
-                <td>{plan.careerName ?? '—'}</td>
-                <td>{plan.year}</td>
-                <td>{plan.courseCount ?? 0}</td>
-                <td>{plan.totalCredits ?? 0}</td>
-                <td><Badge variant={plan.active === false ? 'danger' : 'success'} size="sm" dot>{plan.active === false ? 'Inactivo' : 'Activo'}</Badge></td>
-                <td>
-                  <div className="action-group" style={{ justifyContent: 'center' }}>
-                    <button type="button" className="action-btn primary" title="Malla curricular" aria-label={`Malla de ${plan.code}`} onClick={() => openMalla(plan)}>
-                      <BookOpen size={15} />
-                    </button>
-                    {canEdit && (
-                      <button type="button" className="action-btn primary" title="Editar" aria-label={`Editar ${plan.code}`} onClick={() => openPlanModal(plan)}>
-                        <Pencil size={15} />
-                      </button>
-                    )}
-                    {canDelete && plan.active !== false && (
-                      <button type="button" className="action-btn danger" title="Desactivar" aria-label={`Desactivar ${plan.code}`} onClick={() => handleDelete(plan)}>
-                        <Trash2 size={15} />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {plans.length === 0 && (
-              <tr>
-              <td colSpan={8}>
-                <EmptyState
-                          compact
-                  icon={<ClipboardList size={22} />}
-                  title="Sin planes de estudio"
-                  description="Crea el primer plan para organizar los cursos y créditos de una carrera."
-                />
-              </td>
-            </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <Toolbar>
+        <div className="search-box">
+          <Search size={15} color="var(--text-muted)" aria-hidden="true" />
+          <input
+            type="search"
+            value={planQuery}
+            onChange={(e) => setPlanQuery(e.target.value)}
+            placeholder="Buscar código, plan o carrera..."
+            aria-label="Buscar planes de estudio"
+          />
+        </div>
+        {planQuery && (
+          <Button size="sm" variant="ghost" onClick={() => setPlanQuery('')}>
+            Limpiar filtros
+          </Button>
+        )}
+      </Toolbar>
+
+      <DataTable
+        rows={visiblePlans}
+        rowKey={(plan) => plan.id ?? plan.code}
+        sort={planSort}
+        onSortChange={setPlanSort}
+        onRowClick={(plan) => openMalla(plan)}
+        activeRowKey={selectedPlan?.id ?? null}
+        activeFilters={planFilters}
+        onClearAllFilters={() => setPlanQuery('')}
+        emptyIcon={<ClipboardList size={22} />}
+        emptyTitle={plans.length === 0 ? 'Sin planes de estudio' : 'Sin planes para la búsqueda'}
+        emptyDescription={
+          plans.length === 0
+            ? 'Crea el primer plan para organizar los cursos y créditos de una carrera.'
+            : 'Prueba con otro código, nombre o carrera.'
+        }
+        emptyAction={
+          planFilters.length > 0 ? (
+            <Button size="sm" variant="secondary" onClick={() => setPlanQuery('')}>
+              Limpiar filtros
+            </Button>
+          ) : undefined
+        }
+        columns={[
+          {
+            key: 'code',
+            label: 'Código',
+            sortable: true,
+            sortBy: 'code',
+            className: 'cell-strong cell-mono',
+            render: (plan) => plan.code,
+          },
+          {
+            key: 'name',
+            label: 'Plan',
+            sortable: true,
+            sortBy: 'name',
+            render: (plan) => plan.name,
+          },
+          {
+            key: 'careerName',
+            label: 'Carrera',
+            sortable: true,
+            sortBy: 'careerName',
+            render: (plan) => plan.careerName ?? '—',
+          },
+          {
+            key: 'year',
+            label: 'Año',
+            sortable: true,
+            sortBy: 'year',
+            render: (plan) => plan.year,
+          },
+          {
+            key: 'courseCount',
+            label: 'Cursos',
+            sortable: true,
+            sortBy: 'courseCount',
+            render: (plan) => plan.courseCount ?? 0,
+          },
+          {
+            key: 'totalCredits',
+            label: 'Créditos',
+            sortable: true,
+            sortBy: 'totalCredits',
+            render: (plan) => plan.totalCredits ?? 0,
+          },
+          {
+            key: 'active',
+            label: 'Estado',
+            sortable: true,
+            sortBy: 'active',
+            render: (plan) => (
+              <Badge variant={plan.active === false ? 'danger' : 'success'} size="sm" dot>
+                {plan.active === false ? 'Inactivo' : 'Activo'}
+              </Badge>
+            ),
+          },
+          {
+            key: 'actions',
+            label: 'Acciones',
+            align: 'center',
+            render: (plan) => (
+              <div className="action-group" style={{ justifyContent: 'center' }}>
+                <button type="button" className="action-btn primary" title="Malla curricular" aria-label={`Malla de ${plan.code}`} onClick={() => openMalla(plan)}>
+                  <BookOpen size={15} />
+                </button>
+                {canEdit && (
+                  <button type="button" className="action-btn primary" title="Editar" aria-label={`Editar ${plan.code}`} onClick={() => openPlanModal(plan)}>
+                    <Pencil size={15} />
+                  </button>
+                )}
+                {canDelete && plan.active !== false && (
+                  <button type="button" className="action-btn danger" title="Desactivar" aria-label={`Desactivar ${plan.code}`} onClick={() => handleDelete(plan)}>
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ] satisfies DataTableColumn<StudyPlanDto>[]}
+      />
 
       {planModal && (
         <AcademicModal
           title={planForm.id ? 'Editar Plan' : 'Registrar Plan'}
           subtitle="Define la carrera, el año y el código del plan."
           icon={<ClipboardList size={20} color="var(--primary)" />}
+          isDirty={planModalDirty}
           onClose={() => setPlanModal(false)}
         >
           <AcademicFormError message={formError} />
@@ -314,17 +425,17 @@ export const StudyPlansTab: React.FC = () => {
             />
             <div className="form-section">Identificación del plan</div>
             <div className="modal-field-grid">
-              <AcademicField label="Código" icon={<Hash size={13} />} hint="Formato recomendado: PLAN-IS-2026.">
+              <AcademicField label="Código" icon={<Hash size={13} />} required valid={planForm.code.trim().length > 1} hint="Formato recomendado: PLAN-IS-2026.">
                 <input style={academicInputStyle} required value={planForm.code} onChange={(e) => setPlanForm({ ...planForm, code: e.target.value })} placeholder="Ej. PLAN-IS-2026" />
               </AcademicField>
-              <AcademicField label="Nombre" icon={<FileText size={13} />}>
+              <AcademicField label="Nombre" icon={<FileText size={13} />} required valid={planForm.name.trim().length > 2}>
                 <input style={academicInputStyle} required value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} placeholder="Ej. Plan de Estudios 2026" />
               </AcademicField>
             </div>
 
             <div className="form-section">Adscripción académica</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px' }}>
-              <AcademicField label="Carrera" icon={<GraduationCap size={13} />}>
+              <AcademicField label="Carrera" icon={<GraduationCap size={13} />} required valid={Boolean(planForm.careerId)}>
                 <Select style={academicInputStyle} required value={planForm.careerId || ''} onChange={(e) => setPlanForm({ ...planForm, careerId: Number(e.target.value) })}>
                   <option value="">— Seleccione una carrera —</option>
                   {careers.filter((c) => c.active !== false || c.id === planForm.careerId).map((c) => (
@@ -332,11 +443,11 @@ export const StudyPlansTab: React.FC = () => {
                   ))}
                 </Select>
               </AcademicField>
-              <AcademicField label="Año" icon={<CalendarDays size={13} />}>
+              <AcademicField label="Año" icon={<CalendarDays size={13} />} required valid={planForm.year >= 2000 && planForm.year <= 2100}>
                 <input style={academicInputStyle} type="number" min={2000} max={2100} required value={planForm.year} onChange={(e) => setPlanForm({ ...planForm, year: Number(e.target.value) })} placeholder="Ej. 2026" />
               </AcademicField>
             </div>
-            <AcademicField label="Descripción" icon={<AlignLeft size={13} />} hint="Resume el enfoque o alcance de este plan de estudios.">
+            <AcademicField label="Descripción" icon={<AlignLeft size={13} />} optional valid={Boolean(planForm.description?.trim())} hint="Resume el enfoque o alcance de este plan de estudios.">
               <input style={academicInputStyle} value={planForm.description ?? ''} onChange={(e) => setPlanForm({ ...planForm, description: e.target.value })} placeholder="Ej. Malla curricular orientada a desarrollo de software y ciencia de datos" />
             </AcademicField>
             <div className="modal-form-footer">
@@ -353,13 +464,14 @@ export const StudyPlansTab: React.FC = () => {
           subtitle={selectedPlan.name}
           icon={<BookOpen size={20} color="var(--accent-cyan)" />}
           maxWidth="820px"
+          isDirty={courseToAdd > 0}
           onClose={() => setSelectedPlan(null)}
         >
           {mallaLoading ? (
             <LoadingSpinner message="Cargando malla curricular..." />
           ) : (
             <>
-              <div className="data-table-wrap" style={{ marginBottom: '16px' }}>
+              <div className="data-table-wrap" role="region" aria-label="Cursos del plan de estudios" tabIndex={0} style={{ marginBottom: '16px' }}>
                 <table className="data-table data-table--stack">
                   <colgroup>
                   <col style={{ width: '10%' }} />
@@ -405,13 +517,13 @@ export const StudyPlansTab: React.FC = () => {
 
               {canEdit && (
                 <form onSubmit={handleAddCourse} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto auto', gap: '10px', alignItems: 'end' }}>
-                  <AcademicField label="Agregar curso">
+                  <AcademicField label="Agregar curso" required valid={courseToAdd > 0}>
                     <Select style={academicInputStyle} value={courseToAdd || ''} onChange={(e) => setCourseToAdd(Number(e.target.value))}>
                       <option value="">— Seleccione un curso —</option>
                       {availableCourses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
                     </Select>
                   </AcademicField>
-                  <AcademicField label="Ciclo">
+                  <AcademicField label="Ciclo" required valid={cycleToAdd >= 1 && cycleToAdd <= 20}>
                     <input style={academicInputStyle} type="number" min={1} max={20} value={cycleToAdd} onChange={(e) => setCycleToAdd(Number(e.target.value))} />
                   </AcademicField>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--text-sm)', paddingBottom: '8px' }}>
