@@ -42,7 +42,7 @@ class MigracionesMySqlTest {
 
     private static final String MYSQL_IMAGE = "mysql:8.0";
     private static final int EXPECTED_MAX_VERSION = 32;
-    private static final int EXPECTED_APPLIED_MIGRATIONS = 33;
+    private static final int EXPECTED_APPLIED_MIGRATIONS = 34;
 
     @Container
     @ServiceConnection
@@ -68,7 +68,7 @@ class MigracionesMySqlTest {
         Integer applied = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND type = 'SQL'", Integer.class);
         assertEquals(EXPECTED_APPLIED_MIGRATIONS, applied,
-                "Deben haberse aplicado las 32 migraciones versionadas más el seed correctivo V10.1");
+                "Deben haberse aplicado las migraciones versionadas más los seeds correctivos V10.1 y V31.1");
 
         Integer seedAplicado = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '10.1' AND success = 1",
@@ -92,6 +92,8 @@ class MigracionesMySqlTest {
         assertColumnExists("tb_recuperacion_contrasena", "token_hash");
         assertColumnExists("tb_recuperacion_contrasena", "usado_at");
         assertColumnExists("tb_usuarios", "token_version");
+        assertColumnExists("tb_usuarios", "ultima_conexion");
+        assertColumnExists("tb_usuarios", "avatar");
         assertColumnExists("tb_usuario_mfa", "secret_base32");
         assertColumnExists("tb_usuario_mfa", "enabled");
         assertColumnExists("tb_usuario_mfa", "failed_attempts");
