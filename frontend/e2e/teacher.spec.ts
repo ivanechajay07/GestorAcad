@@ -30,7 +30,7 @@ test('el docente revisa notas y acta de su sección sin ejecutar acciones de cie
   const evaluationOptions = page.getByRole('listbox', { name: 'Evaluación' }).getByRole('option');
   await expect(evaluationOptions.first()).toBeVisible();
   expect(await evaluationOptions.count()).toBeGreaterThan(1);
-  await page.keyboard.press('Escape');
+  await page.mouse.click(12, 12);
   await expect(page.getByRole('listbox', { name: 'Evaluación' })).toBeHidden();
 
   await expect(page.getByRole('region', { name: 'Tabla de datos' })).toBeVisible();
