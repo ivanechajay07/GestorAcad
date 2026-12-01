@@ -2,8 +2,12 @@ package com.gestoracad.service;
 
 import com.gestoracad.audit.AccionAuditoria;
 import com.gestoracad.dto.DtoActa;
+import com.gestoracad.dto.DtoActaPreview;
+import com.gestoracad.dto.DtoAsistencia;
+import com.gestoracad.dto.DtoEvaluacion;
 import com.gestoracad.dto.DtoPortalEstudiante;
 import com.gestoracad.dto.DtoReporteExportacion;
+import com.gestoracad.dto.DtoSeccionDocente;
 import com.gestoracad.dto.DtoUniversidad;
 import com.gestoracad.service.impl.ServicioReportesPdfImpl;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -39,6 +44,9 @@ class ServicioReportesPdfImplTest {
 
     @Mock
     private ServicioPortalAcademico portalService;
+
+    @Mock
+    private ServicioPortalDocente teacherPortalService;
 
     @InjectMocks
     private ServicioReportesPdfImpl pdfService;
@@ -226,5 +234,140 @@ class ServicioReportesPdfImplTest {
                 eq("JUnit"),
                 eq("tb_estudiantes"),
                 isNull());
+    }
+
+    @Test
+    @DisplayName("Debe generar la constancia de matrícula del estudiante")
+    void generatesEnrollmentCertificatePdf() {
+        DtoUniversidad university = new DtoUniversidad();
+        university.setName("Universidad Tecnológica del Perú");
+        university.setTaxId("20462509236");
+
+        DtoPortalEstudiante student = new DtoPortalEstudiante();
+        student.setCode("2023-010482");
+        student.setFirstName("Lucía");
+        student.setLastName("Vega Cárdenas");
+        student.setCareer("Ingeniería de Sistemas e Informática");
+        student.setFaculty("Facultad de Ingeniería y Arquitectura");
+        student.setCurrentCycle(6);
+        student.setApprovedCredits(118);
+        student.setWeightedAverage(new BigDecimal("17.85"));
+        student.setCondition("REGULAR");
+
+        DtoPortalEstudiante.Curso course = new DtoPortalEstudiante.Curso();
+        course.setPeriodCode("2026-II");
+        course.setCourseCode("MAT-101");
+        course.setCourseName("Matemática I");
+        course.setSectionCode("A");
+        course.setCredits(4);
+        course.setStatus("MATRICULADO");
+        course.setTeacherName("Carlos Santana");
+        student.getCourses().add(course);
+
+        when(portalService.getStudentSummary()).thenReturn(student);
+        when(universityService.getActiveUniversity()).thenReturn(university);
+
+        DtoReporteExportacion result = pdfService.exportarConstanciaMatricula("127.0.0.1", "JUnit");
+
+        assertThat(result.nombreArchivo()).startsWith("constancia_matricula_2023-010482_").endsWith(".pdf");
+        assertThat(result.contenido().length).isGreaterThan(1000);
+        assertThat(new String(result.contenido(), 0, 4, StandardCharsets.US_ASCII)).isEqualTo("%PDF");
+        verify(auditService).log(
+                any(),
+                eq(AccionAuditoria.EXPORT),
+                eq("PORTALES"),
+                any(String.class),
+                eq("/api/v1/portal/student/enrollment.pdf"),
+                eq("GET"),
+                eq("127.0.0.1"),
+                eq("SUCCESS"),
+                eq("JUnit"),
+                eq("tb_estudiantes"),
+                isNull());
+    }
+
+    @Test
+    @DisplayName("Debe generar el reporte integral de una sección y registrar la exportación")
+    void generatesSectionReportPdf() {
+        DtoUniversidad university = new DtoUniversidad();
+        university.setName("Universidad Tecnológica del Perú");
+        university.setTaxId("20462509236");
+
+        DtoSeccionDocente section = new DtoSeccionDocente();
+        section.setId(3L);
+        section.setPeriodCode("2026-II");
+        section.setCourseCode("MAT-101");
+        section.setCourseName("Matemática I");
+        section.setSectionCode("A");
+        section.setSchedule("LUN-MIE 08:00-10:00");
+
+        DtoActaPreview preview = new DtoActaPreview();
+        preview.setSectionId(3L);
+        preview.setPeriodCode("2026-II");
+        preview.setCourseCode("MAT-101");
+        preview.setCourseName("Matemática I");
+        preview.setSectionCode("A");
+        preview.setMinimumGrade(new BigDecimal("12"));
+        preview.setTotalWeight(new BigDecimal("100"));
+        preview.setComplete(true);
+
+        DtoActaPreview.Student student = new DtoActaPreview.Student();
+        student.setStudentId(1L);
+        student.setStudentCode("2023-010482");
+        student.setStudentName("Lucía Vega Cárdenas");
+        student.setAverage(new BigDecimal("16.50"));
+        student.setApproved(true);
+        student.setCredits(4);
+        student.setGradedCount(1);
+        preview.getStudents().add(student);
+
+        DtoActa acta = new DtoActa();
+        acta.setId(10L);
+        acta.setSectionId(3L);
+        acta.setSectionCode("A");
+        acta.setCourseCode("MAT-101");
+        acta.setCourseName("Matemática I");
+        acta.setStatus("ABIERTA");
+
+        DtoEvaluacion evaluation = new DtoEvaluacion();
+        evaluation.setId(5L);
+        evaluation.setSectionId(3L);
+        evaluation.setName("Examen final");
+        evaluation.setType("PRACTICA");
+        evaluation.setWeight(new BigDecimal("100"));
+        evaluation.setDate(LocalDate.of(2026, 11, 20));
+        evaluation.setMaxScore(new BigDecimal("20"));
+
+        DtoAsistencia attendance = new DtoAsistencia();
+        attendance.setStudentId(1L);
+        attendance.setStudentCode("2023-010482");
+        attendance.setStudentName("Lucía Vega Cárdenas");
+        attendance.setDate(LocalDate.of(2026, 11, 20));
+        attendance.setStatus("PRESENTE");
+
+        when(teacherPortalService.getSection(3L)).thenReturn(section);
+        when(portalService.getTeacherActaPreview(3L)).thenReturn(preview);
+        when(teacherPortalService.getActa(3L)).thenReturn(acta);
+        when(teacherPortalService.getEvaluations(3L)).thenReturn(List.of(evaluation));
+        when(teacherPortalService.getAttendanceHistory(3L)).thenReturn(List.of(attendance));
+        when(universityService.getActiveUniversity()).thenReturn(university);
+
+        DtoReporteExportacion result = pdfService.exportarReporteSeccion(3L, "127.0.0.1", "JUnit");
+
+        assertThat(result.nombreArchivo()).startsWith("reporte_seccion_MAT-101-A_").endsWith(".pdf");
+        assertThat(result.contenido().length).isGreaterThan(1000);
+        assertThat(new String(result.contenido(), 0, 4, StandardCharsets.US_ASCII)).isEqualTo("%PDF");
+        verify(auditService).log(
+                any(),
+                eq(AccionAuditoria.EXPORT),
+                eq("REPORTES"),
+                any(String.class),
+                eq("/api/v1/portal/teacher/sections/3/report.pdf"),
+                eq("GET"),
+                eq("127.0.0.1"),
+                eq("SUCCESS"),
+                eq("JUnit"),
+                eq("tb_secciones"),
+                eq(3L));
     }
 }

@@ -33,6 +33,14 @@ export const StudentPlanPanel = ({ plan }: StudentPlanPanelProps) => {
   }
 
   const cycles = Array.from(new Set(plan.courses.map((course) => course.cycle))).sort((a, b) => a - b);
+  const counts = plan.courses.reduce(
+    (totals, course) => {
+      const status = course.status ?? 'PENDIENTE';
+      totals[status] += 1;
+      return totals;
+    },
+    { APROBADO: 0, EN_CURSO: 0, PENDIENTE: 0 }
+  );
 
   return (
     <div className="student-plan">
@@ -52,6 +60,11 @@ export const StudentPlanPanel = ({ plan }: StudentPlanPanelProps) => {
         >
           <span style={{ width: `${Math.min(100, Math.max(0, plan.progressPercent))}%` }} />
         </div>
+        <div className="student-plan-progress__stats">
+          <span className="is-approved"><strong>{counts.APROBADO}</strong> aprobados</span>
+          <span className="is-current"><strong>{counts.EN_CURSO}</strong> en curso</span>
+          <span className="is-pending"><strong>{counts.PENDIENTE}</strong> pendientes</span>
+        </div>
         <span className="student-plan-progress__plan">{plan.code}</span>
       </div>
 
@@ -62,13 +75,21 @@ export const StudentPlanPanel = ({ plan }: StudentPlanPanelProps) => {
       </div>
 
       <div className="student-plan-grid">
-        {cycles.map((cycle) => (
-          <section className="student-plan-cycle" key={cycle} aria-label={`Ciclo ${cycle}`}>
-            <h4 className="student-plan-cycle__title">Ciclo {cycle}</h4>
-            <ul className="student-plan-cycle__list">
-              {plan.courses
-                .filter((course) => course.cycle === cycle)
-                .map((course) => {
+        {cycles.map((cycle) => {
+          const cycleCourses = plan.courses.filter((course) => course.cycle === cycle);
+          const cycleCredits = cycleCourses.reduce((sum, course) => sum + course.credits, 0);
+          const cycleApproved = cycleCourses
+            .filter((course) => course.status === 'APROBADO')
+            .reduce((sum, course) => sum + course.credits, 0);
+
+          return (
+            <section className="student-plan-cycle" key={cycle} aria-label={`Ciclo ${cycle}`}>
+              <div className="student-plan-cycle__head">
+                <h4 className="student-plan-cycle__title">Ciclo {cycle}</h4>
+                <span className="student-plan-cycle__meta">{cycleApproved}/{cycleCredits} créditos</span>
+              </div>
+              <ul className="student-plan-cycle__list">
+                {cycleCourses.map((course) => {
                   const status = course.status ?? 'PENDIENTE';
                   return (
                     <li className={`student-plan-course is-${status.toLowerCase()}`} key={course.courseCode}>
@@ -87,9 +108,10 @@ export const StudentPlanPanel = ({ plan }: StudentPlanPanelProps) => {
                     </li>
                   );
                 })}
-            </ul>
-          </section>
-        ))}
+              </ul>
+            </section>
+          );
+        })}
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import com.gestoracad.security.UtilidadesSeguridad;
 import com.gestoracad.service.ServicioAuditoria;
 import com.gestoracad.service.ServicioUniversidad;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -55,7 +56,7 @@ public class ServicioUniversidadImpl implements ServicioUniversidad {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public DtoUniversidad getActiveUniversity() {
         return universityRepository.findFirstByActiveTrueOrderByIdAsc()
                 .map(universityMapper::toDto)

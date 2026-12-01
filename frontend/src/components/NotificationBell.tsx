@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Bell,
   BellOff,
+  BellRing,
   CheckCheck,
   ChevronRight,
   CircleAlert,
@@ -12,6 +13,9 @@ import {
   X,
 } from 'lucide-react';
 import { useNotifications } from '../hooks/useNotifications';
+import { usePersistentNotifications } from '../hooks/usePersistentNotifications';
+import { useBrowserNotifications } from '../hooks/useBrowserNotifications';
+import { NotificationPreferencesPanel } from './NotificationPreferencesPanel';
 import type { AppNotification, NotificationTone } from '../services/notificationService';
 import { formatRelativeTime } from '../utils/dashboardFormatters';
 
@@ -40,17 +44,16 @@ const notificationClassName = (notification: AppNotification, unread: boolean): 
  * clic fuera, navegación con flechas y retorno de foco al botón.
  */
 export const NotificationBell: React.FC = () => {
+  const aggregate = useNotifications();
+  const persistent = usePersistentNotifications();
   const {
-    notifications,
-    loading,
-    error,
-    readIds,
-    lastUpdated,
-    unreadCount,
-    reload,
-    markAsRead,
-    markAllAsRead,
-  } = useNotifications();
+    supported: browserPushSupported,
+    permission: browserPushPermission,
+    enabled: browserPushEnabled,
+    request: requestBrowserPush,
+    disable: disableBrowserPush,
+    notify: notifyBrowser,
+  } = useBrowserNotifications();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [now, setNow] = useState<number>(() => Date.now());
@@ -59,6 +62,73 @@ export const NotificationBell: React.FC = () => {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const lastNotifiedRef = useRef<string | null>(null);
+
+  const allNotifications = useMemo<AppNotification[]>(() => {
+    const toneFor = (type: string): NotificationTone => {
+      if (type === 'JUSTIFICACION') return 'advertencia';
+      if (type === 'ENTREGA' || type === 'SOLICITUD') return 'exito';
+      return 'info';
+    };
+    const persistentItems = persistent.notifications.map((notification) => ({
+      id: `persistent-${notification.id}`,
+      tipo: toneFor(notification.type),
+      titulo: notification.title,
+      detalle: notification.message,
+      enlace: notification.link ?? null,
+      fecha: notification.createdAt,
+    }));
+    return [...persistentItems, ...aggregate.notifications]
+      .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  }, [aggregate.notifications, persistent.notifications]);
+
+  const unreadIdSet = useMemo(() => {
+    const ids = new Set<string>();
+    aggregate.notifications.forEach((notification) => {
+      if (!aggregate.readIds.includes(notification.id)) ids.add(notification.id);
+    });
+    persistent.notifications.forEach((notification) => {
+      if (!notification.read) ids.add(`persistent-${notification.id}`);
+    });
+    return ids;
+  }, [aggregate.notifications, aggregate.readIds, persistent.notifications]);
+
+  const unreadCount = unreadIdSet.size;
+  const loading = aggregate.loading || persistent.loading;
+  const error = aggregate.error ?? persistent.error;
+  const lastUpdated = aggregate.lastUpdated;
+
+  useEffect(() => {
+    const latest = allNotifications.find((notification) => unreadIdSet.has(notification.id));
+    if (!latest) return;
+    if (lastNotifiedRef.current === null) {
+      lastNotifiedRef.current = latest.id;
+      return;
+    }
+    if (latest.id === lastNotifiedRef.current) return;
+    lastNotifiedRef.current = latest.id;
+    notifyBrowser(latest.titulo, { body: latest.detalle, tag: latest.id });
+  }, [allNotifications, unreadIdSet, notifyBrowser]);
+
+  const reload = useCallback(() => {
+    aggregate.reload();
+    persistent.reload();
+  }, [aggregate, persistent]);
+
+  const markAsRead = useCallback((notification: AppNotification) => {
+    if (notification.id.startsWith('persistent-')) {
+      void persistent.markRead(Number(notification.id.replace('persistent-', '')));
+    } else {
+      aggregate.markAsRead(notification.id);
+    }
+  }, [aggregate, persistent]);
+
+  const markAllAsRead = useCallback(() => {
+    aggregate.markAllAsRead();
+    void persistent.markAllRead();
+  }, [aggregate, persistent]);
+
+  const isUnread = (notification: AppNotification): boolean => unreadIdSet.has(notification.id);
 
   const closePanel = useCallback((restoreFocus = true) => {
     setOpen(false);
@@ -117,17 +187,17 @@ export const NotificationBell: React.FC = () => {
   };
 
   const handleNotificationClick = (notification: AppNotification) => {
-    markAsRead(notification.id);
+    markAsRead(notification);
     if (notification.enlace) closePanel(true);
   };
 
   const filteredNotifications = useMemo(
-    () => (filter === 'unread' ? notifications.filter((item) => !readIds.includes(item.id)) : notifications),
-    [filter, notifications, readIds]
+    () => (filter === 'unread' ? allNotifications.filter((item) => isUnread(item)) : allNotifications),
+    [filter, allNotifications, unreadIdSet]
   );
 
   const renderNotification = (notification: AppNotification) => {
-    const unread = !readIds.includes(notification.id);
+    const unread = isUnread(notification);
     const content = (
       <>
         <span className="notif-item__icon">{TONE_ICONS[notification.tipo] ?? TONE_ICONS.info}</span>
@@ -262,7 +332,7 @@ export const NotificationBell: React.FC = () => {
                 onClick={() => setFilter('all')}
               >
                 Todas
-                <span className="notif-filter__count">{notifications.length}</span>
+                <span className="notif-filter__count">{allNotifications.length}</span>
               </button>
               <button
                 type="button"
@@ -273,17 +343,38 @@ export const NotificationBell: React.FC = () => {
                 <span className="notif-filter__count">{unreadCount}</span>
               </button>
             </div>
+            {browserPushSupported && (
+              <button
+                type="button"
+                className="notif-panel__action"
+                onClick={() => {
+                  if (browserPushEnabled) disableBrowserPush();
+                  else void requestBrowserPush();
+                }}
+                disabled={browserPushPermission === 'denied'}
+                title={browserPushPermission === 'denied'
+                  ? 'El navegador bloqueó las notificaciones para este sitio'
+                  : 'Recibir avisos del navegador cuando la pestaña esté en segundo plano'}
+              >
+                <BellRing size={13} aria-hidden="true" />
+                {browserPushEnabled
+                  ? 'Push activo'
+                  : browserPushPermission === 'denied'
+                    ? 'Push bloqueado'
+                    : 'Activar push'}
+              </button>
+            )}
           </div>
 
           <div className="notif-panel__body">
-            {loading && notifications.length === 0 ? (
+            {loading && allNotifications.length === 0 ? (
               <div className="notif-loading" role="status">
                 <span className="notif-skeleton" />
                 <span className="notif-skeleton" />
                 <span className="notif-skeleton" />
                 <span className="sr-only">Cargando avisos…</span>
               </div>
-            ) : error && notifications.length === 0 ? (
+            ) : error && allNotifications.length === 0 ? (
               <div className="notif-empty" role="alert">
                 <CircleAlert size={22} aria-hidden="true" />
                 <strong>No se pudieron cargar los avisos</strong>
@@ -310,6 +401,15 @@ export const NotificationBell: React.FC = () => {
             ) : (
               filteredNotifications.map(renderNotification)
             )}
+            <NotificationPreferencesPanel
+              browserPush={{
+                supported: browserPushSupported,
+                permission: browserPushPermission,
+                enabled: browserPushEnabled,
+                request: requestBrowserPush,
+                disable: disableBrowserPush,
+              }}
+            />
           </div>
 
           <div className="notif-panel__foot">

@@ -1,8 +1,10 @@
+import type { CSSProperties } from 'react';
 import type { PortalScheduleBlockDto } from '../../services/portalService';
 
 export interface StudentScheduleEntry extends PortalScheduleBlockDto {
   courseCode: string;
   courseName: string;
+  sectionCode?: string;
 }
 
 interface StudentSchedulePanelProps {
@@ -25,6 +27,16 @@ const normalizeDay = (value: string): string =>
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
 
+const COURSE_ACCENTS = ['#2563eb', '#0891b2', '#7c3aed', '#059669', '#d97706', '#e11d48'];
+
+const accentFor = (code: string): string => {
+  let hash = 0;
+  for (let index = 0; index < code.length; index += 1) {
+    hash = code.charCodeAt(index) + ((hash << 5) - hash);
+  }
+  return COURSE_ACCENTS[Math.abs(hash) % COURSE_ACCENTS.length];
+};
+
 /** Horario semanal del estudiante a partir de los bloques estructurados. */
 export const StudentSchedulePanel = ({ entries }: StudentSchedulePanelProps) => {
   if (entries.length === 0) {
@@ -36,7 +48,12 @@ export const StudentSchedulePanel = ({ entries }: StudentSchedulePanelProps) => 
   }
 
   return (
-    <div className="student-schedule-grid">
+    <div
+      className="student-schedule-grid"
+      role="region"
+      aria-label="Horario semanal del estudiante"
+      tabIndex={0}
+    >
       {DAYS
         .filter((day) => day.key !== 'SABADO'
           || entries.some((entry) => normalizeDay(entry.day) === 'SABADO'))
@@ -47,7 +64,10 @@ export const StudentSchedulePanel = ({ entries }: StudentSchedulePanelProps) => 
 
           return (
             <section className="student-schedule-day" key={day.key} aria-label={day.label}>
-              <h4 className="student-schedule-day__title">{day.label}</h4>
+              <div className="student-schedule-day__head">
+                <h4 className="student-schedule-day__title">{day.label}</h4>
+                <span className="student-schedule-day__count">{blocks.length}</span>
+              </div>
               {blocks.length === 0 ? (
                 <span className="student-schedule-day__empty">Sin clases</span>
               ) : (
@@ -56,6 +76,7 @@ export const StudentSchedulePanel = ({ entries }: StudentSchedulePanelProps) => 
                     className="student-schedule-block"
                     key={`${day.key}-${block.startTime}-${block.courseCode}`}
                     aria-label={`${block.courseCode} ${block.courseName}, ${block.startTime} a ${block.endTime}`}
+                    style={{ '--course-accent': accentFor(block.courseCode) } as CSSProperties}
                   >
                     <span className="student-schedule-block__time">
                       {block.startTime} - {block.endTime}

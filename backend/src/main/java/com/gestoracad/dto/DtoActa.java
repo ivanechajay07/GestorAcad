@@ -15,11 +15,15 @@ public class DtoActa {
     private Long id;
     private Long sectionId;
     private String sectionCode;
+    private String periodCode;
     private String courseCode;
     private String courseName;
     private String status;
     private LocalDateTime closedAt;
     private String closedBy;
+    private String signatureHash;
+    private String signedBy;
+    private LocalDateTime signedAt;
     private List<DtoActaDetalle> details = new ArrayList<>();
 
     public Long getId() {
@@ -44,6 +48,14 @@ public class DtoActa {
 
     public void setSectionCode(String sectionCode) {
         this.sectionCode = sectionCode;
+    }
+
+    public String getPeriodCode() {
+        return periodCode;
+    }
+
+    public void setPeriodCode(String periodCode) {
+        this.periodCode = periodCode;
     }
 
     public String getCourseCode() {
@@ -84,6 +96,30 @@ public class DtoActa {
 
     public void setClosedBy(String closedBy) {
         this.closedBy = closedBy;
+    }
+
+    public String getSignatureHash() {
+        return signatureHash;
+    }
+
+    public void setSignatureHash(String signatureHash) {
+        this.signatureHash = signatureHash;
+    }
+
+    public String getSignedBy() {
+        return signedBy;
+    }
+
+    public void setSignedBy(String signedBy) {
+        this.signedBy = signedBy;
+    }
+
+    public LocalDateTime getSignedAt() {
+        return signedAt;
+    }
+
+    public void setSignedAt(LocalDateTime signedAt) {
+        this.signedAt = signedAt;
     }
 
     public List<DtoActaDetalle> getDetails() {

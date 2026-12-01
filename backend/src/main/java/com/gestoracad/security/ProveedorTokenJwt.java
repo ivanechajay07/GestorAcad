@@ -15,15 +15,17 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
 /**
  * Proveedor de utilidades JWT.
- * Genera y valida tokens de acceso y de refresco, diferenciados por el claim
- * {@code tipo}. Los tokens de refresco incluyen un identificador {@code jti}
- * que permite su rotación y revocación.
+ * Genera y valida tokens de acceso, de refresco y de desafío MFA,
+ * diferenciados por el claim {@code tipo}. Todos los tokens incluyen el claim
+ * {@code ver} con la versión de tokens de la cuenta: si la versión persistida
+ * cambia (cambio o restablecimiento de contraseña), los tokens anteriores dejan
+ * de ser válidos. Los tokens de refresco incluyen además un {@code jti} para
+ * rotación y revocación.
  *
  * @author Equipo de Desarrollo Gestor Académico
  */
@@ -35,8 +37,10 @@ public class ProveedorTokenJwt {
     /** Tipos de token emitidos por la plataforma. */
     public static final String TIPO_ACCESO = "access";
     public static final String TIPO_REFRESCO = "refresh";
+    public static final String TIPO_MFA = "mfa";
 
     private static final String CLAIM_TIPO = "tipo";
+    private static final String CLAIM_VERSION = "ver";
 
     @Value("${application.security.jwt.secret-key}")
     private String secretKey;
@@ -46,6 +50,9 @@ public class ProveedorTokenJwt {
 
     @Value("${application.security.jwt.refresh-expiration-ms:604800000}")
     private long refreshExpirationMs;
+
+    @Value("${application.security.jwt.mfa-expiration-ms:300000}")
+    private long mfaExpirationMs;
 
     private SecretKey getSigningKey() {
         byte[] keyBytes = secretKey.getBytes(StandardCharsets.UTF_8);
@@ -61,23 +68,25 @@ public class ProveedorTokenJwt {
         return claimsResolver.apply(claims);
     }
 
-    public String generateToken(String username, Map<String, Object> extraClaims) {
-        return construirToken(username, extraClaims, jwtExpirationMs, TIPO_ACCESO);
-    }
-
-    public String generateToken(String username) {
-        return generateToken(username, Map.of());
+    /** Genera un token de acceso para la versión de tokens indicada. */
+    public String generateToken(String username, int version) {
+        return construirToken(username, version, jwtExpirationMs, TIPO_ACCESO);
     }
 
     /** Genera un token de refresco de larga duración con identificador único. */
-    public String generateRefreshToken(String username) {
-        return construirToken(username, Map.of(), refreshExpirationMs, TIPO_REFRESCO);
+    public String generateRefreshToken(String username, int version) {
+        return construirToken(username, version, refreshExpirationMs, TIPO_REFRESCO);
     }
 
-    private String construirToken(String username, Map<String, Object> extraClaims, long expiracionMs, String tipo) {
+    /** Genera el token efímero del desafío MFA (5 minutos por defecto). */
+    public String generateMfaToken(String username, int version) {
+        return construirToken(username, version, mfaExpirationMs, TIPO_MFA);
+    }
+
+    private String construirToken(String username, int version, long expiracionMs, String tipo) {
         return Jwts.builder()
-                .claims(extraClaims)
                 .claim(CLAIM_TIPO, tipo)
+                .claim(CLAIM_VERSION, version)
                 .subject(username)
                 .id(UUID.randomUUID().toString())
                 .issuedAt(new Date(System.currentTimeMillis()))
@@ -112,12 +121,27 @@ public class ProveedorTokenJwt {
         return extractClaim(token, Claims::getId);
     }
 
+    /**
+     * Devuelve la versión de tokens del claim {@code ver}, o {@code null} si el
+     * token es anterior a la revocación global y no incluye la versión.
+     */
+    public Integer extractVersion(String token) {
+        return extractClaim(token, claims -> {
+            Object valor = claims.get(CLAIM_VERSION);
+            return valor instanceof Number numero ? numero.intValue() : null;
+        });
+    }
+
     public long getJwtExpirationMs() {
         return jwtExpirationMs;
     }
 
     public long getRefreshExpirationMs() {
         return refreshExpirationMs;
+    }
+
+    public long getMfaExpirationMs() {
+        return mfaExpirationMs;
     }
 
     public Date extractExpiration(String token) {

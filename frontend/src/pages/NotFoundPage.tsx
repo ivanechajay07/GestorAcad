@@ -1,35 +1,34 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { AlertCircle, ArrowLeft } from 'lucide-react';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { AlertCircle, LayoutDashboard } from 'lucide-react';
 
 export const NotFoundPage: React.FC = () => {
+  useDocumentTitle('Página no encontrada');
+  const navigate = useNavigate();
   return (
-    <div
-      style={{
-        minHeight: '70vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px',
-      }}
-    >
-      <Card style={{ maxWidth: '480px', textAlign: 'center', padding: '36px 24px' }}>
-        <div style={{ display: 'inline-flex', padding: '16px', borderRadius: '50%', backgroundColor: 'var(--status-down-bg)', color: 'var(--status-down)', marginBottom: '16px' }}>
-          <AlertCircle size={40} />
-        </div>
-        <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 8px 0' }}>
-          404 - Página No Encontrada
-        </h2>
-        <p style={{ fontSize: 'var(--text-base)', color: 'var(--text-secondary)', marginBottom: '24px' }}>
-          El recurso o ruta solicitada no existe o pertenece a un módulo no habilitado en la Fase actual.
+    <div className="status-page">
+      <Card className="status-page__card">
+        <span className="status-page__icon status-page__icon--warning" aria-hidden="true">
+          <AlertCircle size={38} />
+        </span>
+        <p className="status-page__code">Error 404</p>
+        <h1 className="status-page__title">No encontramos esta página</h1>
+        <p className="status-page__copy">
+          La dirección que abriste no existe o cambió de lugar. Revisa el enlace o vuelve al inicio
+          para continuar navegando.
         </p>
-        <Link to="/dashboard" style={{ textDecoration: 'none' }}>
-          <Button variant="primary" leftIcon={<ArrowLeft size={16} />}>
-            Volver al Panel Principal
+        <div className="status-page__actions">
+          <Button
+            variant="primary"
+            leftIcon={<LayoutDashboard size={16} />}
+            onClick={() => navigate('/dashboard')}
+          >
+            Ir al inicio
           </Button>
-        </Link>
+        </div>
       </Card>
     </div>
   );

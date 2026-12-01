@@ -52,6 +52,9 @@ export interface TeacherAssignmentDto {
   course: string;
   courseCode?: string;
   section?: string;
+  sectionId?: number | null;
+  sectionCode?: string | null;
+  periodCode?: string | null;
   credits?: number;
   theoryHours?: number;
   practiceHours?: number;

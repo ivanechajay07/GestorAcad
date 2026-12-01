@@ -1,4 +1,4 @@
-import { CalendarDays, FileText } from 'lucide-react';
+import { CalendarDays, FileText, Paperclip } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
@@ -7,6 +7,7 @@ import type { PortalAttendanceDto } from '../../services/portalService';
 interface StudentAttendancePanelProps {
   records: PortalAttendanceDto[];
   onJustify?: (record: PortalAttendanceDto) => void;
+  onDownloadJustification?: (record: PortalAttendanceDto) => void;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -38,7 +39,7 @@ const formatDate = (value?: string | null): string => {
 };
 
 /** Detalle diario de asistencia de un curso, con sus justificaciones. */
-export const StudentAttendancePanel = ({ records, onJustify }: StudentAttendancePanelProps) => {
+export const StudentAttendancePanel = ({ records, onJustify, onDownloadJustification }: StudentAttendancePanelProps) => {
   if (records.length === 0) {
     return (
       <EmptyState
@@ -138,6 +139,16 @@ export const StudentAttendancePanel = ({ records, onJustify }: StudentAttendance
                   <span className="student-justification__reason">
                     Respuesta del docente: {record.justificationResponse}
                   </span>
+                )}
+                {record.justificationAttachmentName && onDownloadJustification && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    leftIcon={<Paperclip size={13} />}
+                    onClick={() => onDownloadJustification(record)}
+                  >
+                    {record.justificationAttachmentName}
+                  </Button>
                 )}
               </div>
             )}

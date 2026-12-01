@@ -46,13 +46,15 @@ public class ServicioUsuarioImpl implements ServicioUsuario {
     private final MapeadorUsuario userMapper;
     private final PasswordEncoder passwordEncoder;
     private final ServicioAuditoria auditService;
+    private final SincronizadorIdentidad identitySynchronizer;
 
-    public ServicioUsuarioImpl(RepositorioUsuario userRepository, RepositorioRol roleRepository, MapeadorUsuario userMapper, PasswordEncoder passwordEncoder, ServicioAuditoria auditService) {
+    public ServicioUsuarioImpl(RepositorioUsuario userRepository, RepositorioRol roleRepository, MapeadorUsuario userMapper, PasswordEncoder passwordEncoder, ServicioAuditoria auditService, SincronizadorIdentidad identitySynchronizer) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.identitySynchronizer = identitySynchronizer;
     }
 
     @Override
@@ -107,6 +109,8 @@ public class ServicioUsuarioImpl implements ServicioUsuario {
         user.setActive(true);
 
         Usuario savedUser = userRepository.save(user);
+        identitySynchronizer.sincronizarFichaDesdeCuenta(
+                savedUser, savedUser.getFirstName(), savedUser.getLastName());
 
         auditService.log(savedUser.getUsername(), AccionAuditoria.CREATE, "USUARIOS", "Usuario registrado exitosamente con ID: " + savedUser.getId(), "/api/v1/users", "POST", clientIp, "SUCCESS");
 
@@ -174,10 +178,14 @@ public class ServicioUsuarioImpl implements ServicioUsuario {
             user.setAccountLocked(false);
             user.setLockedUntil(null);
             user.setCredentialsExpired(false);
+            // Revoca los access/refresh emitidos antes del restablecimiento por administrador.
+            user.setTokenVersion(user.getTokenVersion() + 1);
             passwordChanged = true;
         }
 
         Usuario saved = userRepository.save(user);
+        identitySynchronizer.sincronizarFichaDesdeCuenta(
+                saved, saved.getFirstName(), saved.getLastName());
 
         auditService.log(saved.getUsername(), AccionAuditoria.UPDATE, "USUARIOS",
                 "Usuario actualizado" + (passwordChanged ? " (contraseña restablecida)" : "") + ": " + saved.getUsername(),
@@ -226,9 +234,14 @@ public class ServicioUsuarioImpl implements ServicioUsuario {
 
         user.setPasswordHash(passwordEncoder.encode(changePasswordDto.getNewPassword()));
         user.setCredentialsExpired(false);
+        // Revoca todos los access/refresh emitidos antes del cambio de contraseña.
+        user.setTokenVersion(user.getTokenVersion() + 1);
         userRepository.save(user);
 
-        auditService.log(username, AccionAuditoria.UPDATE, "SEGURIDAD", "Contraseña actualizada exitosamente", "/api/v1/auth/change-password", "POST", clientIp, "SUCCESS", userAgent, "tb_usuarios", user.getId());
+        auditService.log(username, AccionAuditoria.UPDATE, "SEGURIDAD",
+                "Contraseña actualizada exitosamente; tokens previos revocados",
+                "/api/v1/auth/change-password", "POST", clientIp, "SUCCESS", userAgent,
+                "tb_usuarios", user.getId());
     }
 
     @Override

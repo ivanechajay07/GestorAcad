@@ -7,6 +7,8 @@ interface PaginationProps {
   total: number;
   onChange: (page: number) => void;
   itemLabel?: string;
+  pageSizeOptions?: number[];
+  onPageSizeChange?: (pageSize: number) => void;
 }
 
 export const Pagination: React.FC<PaginationProps> = ({
@@ -15,6 +17,8 @@ export const Pagination: React.FC<PaginationProps> = ({
   total,
   onChange,
   itemLabel = 'registros',
+  pageSizeOptions = [8, 15, 25, 50],
+  onPageSizeChange,
 }) => {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   if (total === 0) return null;
@@ -63,10 +67,35 @@ export const Pagination: React.FC<PaginationProps> = ({
         borderTop: '1px solid var(--border-light)',
       }}
     >
-      <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-        Mostrando <strong style={{ color: 'var(--text-secondary)' }}>{from}–{to}</strong> de{' '}
-        <strong style={{ color: 'var(--text-secondary)' }}>{total}</strong> {itemLabel}
-      </span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          Mostrando <strong style={{ color: 'var(--text-secondary)' }}>{from}–{to}</strong> de{' '}
+          <strong style={{ color: 'var(--text-secondary)' }}>{total}</strong> {itemLabel}
+        </span>
+
+        {onPageSizeChange && (
+          <label className="pagination-size">
+            <span>Por página</span>
+            <select
+              aria-label="Registros por página"
+              value={pageSize}
+              onChange={(event) => {
+                onPageSizeChange(Number(event.target.value));
+                onChange(1);
+              }}
+            >
+              {(pageSizeOptions.includes(pageSize)
+                ? pageSizeOptions
+                : [pageSize, ...pageSizeOptions].sort((a, b) => a - b)
+              ).map((sizeOption) => (
+                <option key={sizeOption} value={sizeOption}>
+                  {sizeOption}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
         <button

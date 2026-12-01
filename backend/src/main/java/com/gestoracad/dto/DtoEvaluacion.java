@@ -41,6 +41,7 @@ public class DtoEvaluacion {
     private BigDecimal maxScore;
 
     private boolean active;
+    private boolean published = true;
 
     public Long getId() {
         return id;
@@ -104,5 +105,13 @@ public class DtoEvaluacion {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public boolean isPublished() {
+        return published;
+    }
+
+    public void setPublished(boolean published) {
+        this.published = published;
     }
 }

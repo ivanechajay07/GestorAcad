@@ -24,6 +24,8 @@ public class DtoJustificacionAsistencia {
     private String resolvedBy;
     private LocalDateTime resolvedAt;
     private LocalDateTime createdAt;
+    private String attachmentName;
+    private Long attachmentSize;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -53,4 +55,8 @@ public class DtoJustificacionAsistencia {
     public void setResolvedAt(LocalDateTime resolvedAt) { this.resolvedAt = resolvedAt; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public String getAttachmentName() { return attachmentName; }
+    public void setAttachmentName(String attachmentName) { this.attachmentName = attachmentName; }
+    public Long getAttachmentSize() { return attachmentSize; }
+    public void setAttachmentSize(Long attachmentSize) { this.attachmentSize = attachmentSize; }
 }

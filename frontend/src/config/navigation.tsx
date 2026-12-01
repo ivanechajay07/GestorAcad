@@ -1,12 +1,20 @@
 import React from 'react';
 import {
+  BarChart3,
   BookOpen,
   Building2,
+  CalendarDays,
+  CalendarRange,
+  CheckCheck,
   ClipboardCheck,
+  ClipboardList,
   FileText,
   GraduationCap,
+  History,
+  Inbox,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
   ShieldCheck,
   Sparkles,
   Users,
@@ -20,6 +28,14 @@ export interface NavItem {
   permission?: string;
   anyPermission?: string[];
   roles?: string[];
+  children?: NavChild[];
+}
+
+export interface NavChild {
+  view: string;
+  label: string;
+  icon?: React.ReactNode;
+  group?: string;
 }
 
 export interface NavSection {
@@ -41,12 +57,30 @@ export const NAV_SECTIONS: NavSection[] = [
         label: 'Mi avance académico',
         icon: <GraduationCap size={18} />,
         roles: ['ROLE_ESTUDIANTE'],
+        children: [
+          { view: 'resumen', label: 'Resumen', group: 'General', icon: <LayoutDashboard size={15} /> },
+          { view: 'cursos', label: 'Cursos', group: 'General', icon: <BookOpen size={15} /> },
+          { view: 'trabajo', label: 'Trabajo del curso', group: 'Actividad', icon: <ClipboardList size={15} /> },
+          { view: 'bandeja', label: 'Bandeja', group: 'Actividad', icon: <Inbox size={15} /> },
+          { view: 'servicios', label: 'Servicios', group: 'Actividad', icon: <FileText size={15} /> },
+          { view: 'horario', label: 'Horario semanal', group: 'Planificación', icon: <CalendarDays size={15} /> },
+          { view: 'evaluaciones', label: 'Calendario de evaluaciones', group: 'Planificación', icon: <ClipboardCheck size={15} /> },
+          { view: 'calendario', label: 'Calendario', group: 'Planificación', icon: <CalendarRange size={15} /> },
+          { view: 'malla', label: 'Malla curricular', group: 'Trayectoria', icon: <Layers size={15} /> },
+          { view: 'historial', label: 'Historial académico', group: 'Trayectoria', icon: <History size={15} /> },
+        ],
       },
       {
         to: '/my-sections',
         label: 'Mis secciones',
         icon: <BookOpen size={18} />,
         roles: ['ROLE_DOCENTE'],
+        children: [
+          { view: 'sections', label: 'Panel', group: 'Gestión', icon: <LayoutGrid size={15} /> },
+          { view: 'schedule', label: 'Horario semanal', group: 'Planificación', icon: <CalendarDays size={15} /> },
+          { view: 'calendar', label: 'Calendario', group: 'Planificación', icon: <CalendarRange size={15} /> },
+          { view: 'reports', label: 'Reportes', group: 'Análisis', icon: <BarChart3 size={15} /> },
+        ],
       },
       { to: '/assistant', label: 'Asistente académico', icon: <Sparkles size={18} /> },
     ],
@@ -83,6 +117,18 @@ export const NAV_SECTIONS: NavSection[] = [
         label: 'Padrón Estudiantil',
         icon: <Users size={18} />,
         permission: 'ESTUDIANTE_VIEW',
+      },
+      {
+        to: '/requests',
+        label: 'Solicitudes Académicas',
+        icon: <Inbox size={18} />,
+        roles: ['ROLE_UNIVERSIDAD'],
+      },
+      {
+        to: '/approvals',
+        label: 'Aprobaciones Docentes',
+        icon: <CheckCheck size={18} />,
+        roles: ['ROLE_UNIVERSIDAD'],
       },
     ],
   },

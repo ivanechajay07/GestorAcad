@@ -1,14 +1,21 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { authService } from '../services/authService';
+import type { MfaSetupDto } from '../services/authService';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
+import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
-import { User, Lock, ShieldCheck, CheckCircle2, AlertTriangle, ImagePlus, KeyRound } from 'lucide-react';
+import { User, Lock, ShieldCheck, CheckCircle2, AlertTriangle, ImagePlus, KeyRound, Copy } from 'lucide-react';
 import { evaluatePassword, PASSWORD_MAX_LENGTH, isPasswordSecure } from '../utils/passwordPolicy';
 import { getApiErrorMessage } from '../utils/apiErrors';
+
+type MfaModal = 'setup' | 'disable' | null;
+type CopiedField = 'secret' | 'uri' | 'codes' | null;
+
+const MFA_CODE_PATTERN = /^\d{6}$/;
 
 export const ProfilePage: React.FC = () => {
   const { user, roles, permissions, updateUser } = useAuth();
@@ -23,6 +30,159 @@ export const ProfilePage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [mfaEnabled, setMfaEnabled] = useState<boolean | null>(null);
+  const [mfaStatusLoading, setMfaStatusLoading] = useState(true);
+  const [mfaStatusError, setMfaStatusError] = useState<string | null>(null);
+  const [mfaModal, setMfaModal] = useState<MfaModal>(null);
+  const [mfaSetup, setMfaSetup] = useState<MfaSetupDto | null>(null);
+  const [mfaSetupLoading, setMfaSetupLoading] = useState(false);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaPassword, setMfaPassword] = useState('');
+  const [mfaSubmitting, setMfaSubmitting] = useState(false);
+  const [mfaModalError, setMfaModalError] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<CopiedField>(null);
+  const mfaCodeRef = useRef<HTMLInputElement>(null);
+
+  const loadMfaStatus = useCallback(async () => {
+    setMfaStatusLoading(true);
+    setMfaStatusError(null);
+    try {
+      const res = await authService.getMfaStatus();
+      if (!res.success || !res.data) {
+        throw new Error(res.message || 'No se pudo consultar el estado de MFA.');
+      }
+      setMfaEnabled(res.data.enabled);
+    } catch (err) {
+      setMfaStatusError(getApiErrorMessage(err, 'No se pudo consultar el estado de la verificación en dos pasos.'));
+    } finally {
+      setMfaStatusLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Diferimos la carga para no encadenar un setState síncrono dentro del efecto.
+    queueMicrotask(() => {
+      void loadMfaStatus();
+    });
+  }, [loadMfaStatus]);
+
+  useEffect(() => {
+    if (!mfaSetup) return;
+    const id = window.setTimeout(() => mfaCodeRef.current?.focus(), 0);
+    return () => window.clearTimeout(id);
+  }, [mfaSetup]);
+
+  const resetMfaModal = useCallback(() => {
+    setMfaModal(null);
+    setMfaSetup(null);
+    setMfaSetupLoading(false);
+    setMfaCode('');
+    setMfaPassword('');
+    setMfaSubmitting(false);
+    setMfaModalError(null);
+    setCopiedField(null);
+  }, []);
+
+  const openMfaSetup = async () => {
+    setMfaModal('setup');
+    setMfaSetup(null);
+    setMfaSetupLoading(true);
+    setMfaCode('');
+    setMfaPassword('');
+    setMfaModalError(null);
+    setCopiedField(null);
+    try {
+      const res = await authService.setupMfa();
+      if (!res.success || !res.data) {
+        throw new Error(res.message || 'No se pudo iniciar la configuración de MFA.');
+      }
+      setMfaSetup(res.data);
+    } catch (err) {
+      setMfaModalError(getApiErrorMessage(err, 'No se pudo iniciar la configuración de MFA.'));
+    } finally {
+      setMfaSetupLoading(false);
+    }
+  };
+
+  const openMfaDisable = () => {
+    setMfaModal('disable');
+    setMfaSetup(null);
+    setMfaSetupLoading(false);
+    setMfaCode('');
+    setMfaPassword('');
+    setMfaModalError(null);
+    setCopiedField(null);
+  };
+
+  const copyMfaValue = async (value: string, field: Exclude<CopiedField, null>) => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard no disponible');
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      toast.success('Copiado al portapapeles.');
+    } catch {
+      toast.error('No se pudo copiar automáticamente. Selecciona el texto y cópialo manualmente.');
+    }
+  };
+
+  const handleConfirmMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mfaSubmitting || !mfaSetup) return;
+    setMfaModalError(null);
+    const code = mfaCode.trim();
+    if (!MFA_CODE_PATTERN.test(code)) {
+      setMfaModalError('Ingresa el código de 6 dígitos generado por tu aplicación autenticadora.');
+      return;
+    }
+    setMfaSubmitting(true);
+    try {
+      const res = await authService.confirmMfa(code);
+      if (!res.success || !res.data?.enabled) {
+        throw new Error(res.message || 'No se pudo activar la verificación en dos pasos.');
+      }
+      setMfaEnabled(true);
+      toast.success('Verificación en dos pasos activada.');
+      resetMfaModal();
+    } catch (err) {
+      setMfaModalError(getApiErrorMessage(err, 'El código no es válido o ha expirado. Inténtalo de nuevo.'));
+      setMfaCode('');
+      window.setTimeout(() => mfaCodeRef.current?.focus(), 0);
+    } finally {
+      setMfaSubmitting(false);
+    }
+  };
+
+  const handleDisableMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mfaSubmitting) return;
+    setMfaModalError(null);
+    if (!mfaPassword) {
+      setMfaModalError('Ingresa tu contraseña actual para desactivar MFA.');
+      return;
+    }
+    const code = mfaCode.trim();
+    if (!MFA_CODE_PATTERN.test(code)) {
+      setMfaModalError('Ingresa el código de 6 dígitos de tu aplicación autenticadora.');
+      return;
+    }
+    setMfaSubmitting(true);
+    try {
+      const res = await authService.disableMfa(mfaPassword, code);
+      if (!res.success || res.data?.enabled !== false) {
+        throw new Error(res.message || 'No se pudo desactivar la verificación en dos pasos.');
+      }
+      setMfaEnabled(false);
+      toast.success('Verificación en dos pasos desactivada.');
+      resetMfaModal();
+      // Confirmamos el estado real con el backend tras desactivar.
+      void loadMfaStatus();
+    } catch (err) {
+      setMfaModalError(getApiErrorMessage(err, 'No se pudo desactivar MFA. Verifica tu contraseña y el código.'));
+    } finally {
+      setMfaSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,6 +525,273 @@ export const ProfilePage: React.FC = () => {
           </div>
         </form>
       </Card>
+
+      {/* Configuración de verificación en dos pasos */}
+      <Card
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <ShieldCheck size={20} color="var(--status-up)" />
+            <span>Seguridad</span>
+          </div>
+        }
+        subtitle="Protege tu cuenta con un segundo factor además de la contraseña."
+      >
+        {mfaStatusError && (
+          <div role="alert" className="mfa-alert">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{mfaStatusError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadMfaStatus()}>
+              Reintentar
+            </Button>
+          </div>
+        )}
+
+        <div className="mfa-status-row">
+          <span className="icon-tile" aria-hidden="true" style={{ color: 'var(--status-up)' }}>
+            <ShieldCheck size={22} />
+          </span>
+          <div className="mfa-status-copy">
+            <div className="mfa-status-title">
+              <strong>Verificación en dos pasos (MFA)</strong>
+              {mfaStatusLoading ? (
+                <Badge variant="outline" size="sm">Consultando…</Badge>
+              ) : mfaEnabled ? (
+                <Badge variant="success" size="sm" dot>Activado</Badge>
+              ) : (
+                <Badge variant="outline" size="sm">Desactivado</Badge>
+              )}
+            </div>
+            <p>
+              {mfaEnabled
+                ? 'Al iniciar sesión se solicitará un código temporal de tu aplicación autenticadora.'
+                : 'Añade una capa adicional de seguridad usando una aplicación autenticadora (TOTP).'}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant={mfaEnabled ? 'danger' : 'primary'}
+            size="sm"
+            leftIcon={<ShieldCheck size={16} />}
+            onClick={mfaEnabled ? openMfaDisable : openMfaSetup}
+            disabled={mfaStatusLoading || mfaEnabled === null}
+          >
+            {mfaEnabled ? 'Desactivar MFA' : 'Activar MFA'}
+          </Button>
+        </div>
+
+        {mfaEnabled === false && (
+          <p className="mfa-inline-note">
+            <KeyRound size={14} aria-hidden="true" />
+            Guarda tus códigos de recuperación en un lugar seguro: son la alternativa si pierdes acceso a la app.
+          </p>
+        )}
+      </Card>
+
+      {mfaModal === 'setup' && (
+        <Modal
+          title="Activar verificación en dos pasos"
+          subtitle="Configura tu aplicación autenticadora y confirma el primer código."
+          icon={<ShieldCheck size={20} />}
+          onClose={resetMfaModal}
+          size="lg"
+        >
+          {mfaSetupLoading ? (
+            <p className="mfa-loading">Generando clave secreta y códigos de recuperación…</p>
+          ) : mfaSetup ? (
+            <form className="mfa-form" onSubmit={handleConfirmMfa} noValidate>
+              <ol className="mfa-steps">
+                <li>Abre tu aplicación autenticadora (Google Authenticator, Authy, 1Password…).</li>
+                <li>Añade una cuenta nueva y copia la clave secreta o el enlace <code>otpauth</code>.</li>
+                <li>Guarda los códigos de recuperación y confirma el código de 6 dígitos.</li>
+              </ol>
+
+              <div className="mfa-field">
+                <span className="mfa-field-label">Clave secreta</span>
+                <div className="mfa-copy-row">
+                  <code className="mfa-secret">{mfaSetup.secret}</code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Copy size={14} />}
+                    onClick={() => void copyMfaValue(mfaSetup.secret, 'secret')}
+                  >
+                    {copiedField === 'secret' ? 'Copiado' : 'Copiar'}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="mfa-field">
+                <span className="mfa-field-label">Enlace otpauth</span>
+                <div className="mfa-copy-row">
+                  <code className="mfa-uri">{mfaSetup.otpauthUri}</code>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Copy size={14} />}
+                    onClick={() => void copyMfaValue(mfaSetup.otpauthUri, 'uri')}
+                  >
+                    {copiedField === 'uri' ? 'Copiado' : 'Copiar enlace'}
+                  </Button>
+                </div>
+                <p className="field-hint">
+                  No se requiere cámara ni QR: pega la clave o el enlace en tu aplicación autenticadora.
+                </p>
+              </div>
+
+              <div className="mfa-field">
+                <div className="mfa-field-head">
+                  <span className="mfa-field-label">Códigos de recuperación</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Copy size={14} />}
+                    onClick={() => void copyMfaValue(mfaSetup.recoveryCodes.join('\n'), 'codes')}
+                  >
+                    {copiedField === 'codes' ? 'Copiado' : 'Copiar códigos'}
+                  </Button>
+                </div>
+                <ul className="mfa-recovery-list">
+                  {mfaSetup.recoveryCodes.map((recoveryCode) => (
+                    <li key={recoveryCode}><code>{recoveryCode}</code></li>
+                  ))}
+                </ul>
+                <p className="field-hint">
+                  Cada código se puede usar una sola vez. Guárdalos fuera de este equipo: no volverán a mostrarse.
+                </p>
+              </div>
+
+              {mfaModalError && (
+                <div role="alert" className="mfa-alert">
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  <span>{mfaModalError}</span>
+                </div>
+              )}
+
+              <div className="mfa-field">
+                <label className="field-label" htmlFor="mfa-confirm-code">
+                  Código de 6 dígitos
+                </label>
+                <input
+                  ref={mfaCodeRef}
+                  id="mfa-confirm-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  pattern="[0-9]{6}"
+                  value={mfaCode}
+                  onChange={(e) => {
+                    setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    if (mfaModalError) setMfaModalError(null);
+                  }}
+                  placeholder="123456"
+                  aria-invalid={!!mfaModalError}
+                  required
+                />
+              </div>
+
+              <div className="mfa-modal-actions">
+                <Button type="button" variant="secondary" onClick={resetMfaModal} disabled={mfaSubmitting}>
+                  Cancelar
+                </Button>
+                <Button type="submit" variant="primary" isLoading={mfaSubmitting}>
+                  Confirmar y activar
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="mfa-form">
+              {mfaModalError && (
+                <div role="alert" className="mfa-alert">
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  <span>{mfaModalError}</span>
+                </div>
+              )}
+              <div className="mfa-modal-actions">
+                <Button type="button" variant="secondary" onClick={resetMfaModal}>
+                  Cancelar
+                </Button>
+                <Button type="button" variant="primary" onClick={() => void openMfaSetup()}>
+                  Reintentar
+                </Button>
+              </div>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {mfaModal === 'disable' && (
+        <Modal
+          title="Desactivar verificación en dos pasos"
+          subtitle="Confirma tu identidad para quitar el segundo factor de la cuenta."
+          icon={<ShieldCheck size={20} />}
+          onClose={resetMfaModal}
+        >
+          <form className="mfa-form" onSubmit={handleDisableMfa} noValidate>
+            <p className="mfa-help">
+              Al desactivar MFA, tu cuenta quedará protegida únicamente por la contraseña. Podrás volver a activarlo cuando quieras.
+            </p>
+
+            {mfaModalError && (
+              <div role="alert" className="mfa-alert">
+                <AlertTriangle size={16} aria-hidden="true" />
+                <span>{mfaModalError}</span>
+              </div>
+            )}
+
+            <div className="mfa-field">
+              <label className="field-label" htmlFor="mfa-disable-password">
+                Contraseña actual
+              </label>
+              <input
+                id="mfa-disable-password"
+                type="password"
+                autoComplete="current-password"
+                value={mfaPassword}
+                onChange={(e) => {
+                  setMfaPassword(e.target.value);
+                  if (mfaModalError) setMfaModalError(null);
+                }}
+                required
+              />
+            </div>
+
+            <div className="mfa-field">
+              <label className="field-label" htmlFor="mfa-disable-code">
+                Código de 6 dígitos
+              </label>
+              <input
+                id="mfa-disable-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                pattern="[0-9]{6}"
+                value={mfaCode}
+                onChange={(e) => {
+                  setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  if (mfaModalError) setMfaModalError(null);
+                }}
+                placeholder="123456"
+                aria-invalid={!!mfaModalError}
+                required
+              />
+            </div>
+
+            <div className="mfa-modal-actions">
+              <Button type="button" variant="secondary" onClick={resetMfaModal} disabled={mfaSubmitting}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="danger" isLoading={mfaSubmitting}>
+                Desactivar MFA
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 };

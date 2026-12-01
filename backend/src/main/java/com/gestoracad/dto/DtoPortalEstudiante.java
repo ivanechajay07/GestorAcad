@@ -22,6 +22,11 @@ public class DtoPortalEstudiante {
     private BigDecimal weightedAverage;
     private String condition;
     private BigDecimal minimumGrade;
+    private String periodCode;
+    private LocalDate periodStart;
+    private LocalDate periodEnd;
+    private LocalDate enrollmentStart;
+    private LocalDate enrollmentEnd;
     private Plan plan;
     private List<Curso> courses = new ArrayList<>();
 
@@ -45,6 +50,16 @@ public class DtoPortalEstudiante {
     public void setCondition(String condition) { this.condition = condition; }
     public BigDecimal getMinimumGrade() { return minimumGrade; }
     public void setMinimumGrade(BigDecimal minimumGrade) { this.minimumGrade = minimumGrade; }
+    public String getPeriodCode() { return periodCode; }
+    public void setPeriodCode(String periodCode) { this.periodCode = periodCode; }
+    public LocalDate getPeriodStart() { return periodStart; }
+    public void setPeriodStart(LocalDate periodStart) { this.periodStart = periodStart; }
+    public LocalDate getPeriodEnd() { return periodEnd; }
+    public void setPeriodEnd(LocalDate periodEnd) { this.periodEnd = periodEnd; }
+    public LocalDate getEnrollmentStart() { return enrollmentStart; }
+    public void setEnrollmentStart(LocalDate enrollmentStart) { this.enrollmentStart = enrollmentStart; }
+    public LocalDate getEnrollmentEnd() { return enrollmentEnd; }
+    public void setEnrollmentEnd(LocalDate enrollmentEnd) { this.enrollmentEnd = enrollmentEnd; }
     public Plan getPlan() { return plan; }
     public void setPlan(Plan plan) { this.plan = plan; }
     public List<Curso> getCourses() { return courses; }
@@ -112,6 +127,7 @@ public class DtoPortalEstudiante {
     }
 
     public static class Nota {
+        private Long evaluationId;
         private String evaluationName;
         private String type;
         private BigDecimal weight;
@@ -120,6 +136,8 @@ public class DtoPortalEstudiante {
         private LocalDate date;
         private String observation;
 
+        public Long getEvaluationId() { return evaluationId; }
+        public void setEvaluationId(Long evaluationId) { this.evaluationId = evaluationId; }
         public String getEvaluationName() { return evaluationName; }
         public void setEvaluationName(String evaluationName) { this.evaluationName = evaluationName; }
         public String getType() { return type; }

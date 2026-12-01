@@ -45,6 +45,9 @@ public class Evaluacion extends EntidadBase {
     @Column(name = "nota_maxima", nullable = false, precision = 5, scale = 2)
     private BigDecimal maxScore = new BigDecimal("20");
 
+    @Column(name = "publicado", nullable = false)
+    private boolean published = true;
+
     public Long getId() {
         return id;
     }
@@ -99,5 +102,13 @@ public class Evaluacion extends EntidadBase {
 
     public void setMaxScore(BigDecimal maxScore) {
         this.maxScore = maxScore;
+    }
+
+    public boolean isPublished() {
+        return published;
+    }
+
+    public void setPublished(boolean published) {
+        this.published = published;
     }
 }

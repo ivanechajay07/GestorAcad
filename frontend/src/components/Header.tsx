@@ -284,7 +284,6 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen }) 
             }}
             aria-haspopup="dialog"
             aria-expanded={paletteOpen}
-            aria-label="Buscar módulos o acciones Ctrl K"
             aria-keyshortcuts="Control+K Meta+K"
           >
             <span className="header-search__icon" aria-hidden="true">

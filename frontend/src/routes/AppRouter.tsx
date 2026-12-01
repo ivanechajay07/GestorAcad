@@ -17,8 +17,11 @@ const StudentsPage = lazy(() => import('../pages/StudentsPage').then((m) => ({ d
 const UsersPage = lazy(() => import('../pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 const RolesPage = lazy(() => import('../pages/RolesPage').then((m) => ({ default: m.RolesPage })));
 const AuditPage = lazy(() => import('../pages/AuditPage').then((m) => ({ default: m.AuditPage })));
+const RequestsPage = lazy(() => import('../pages/RequestsPage').then((m) => ({ default: m.RequestsPage })));
+const ApprovalsPage = lazy(() => import('../pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const ProfilePage = lazy(() => import('../pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const LoginPage = lazy(() => import('../pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const ResetPasswordPage = lazy(() => import('../pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 const RouteFallback: React.FC = () => (
@@ -48,6 +51,7 @@ export const AppRouter: React.FC = () => {
         <Routes>
           {/* Ruta pública de autenticación */}
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
 
           {/* Rutas protegidas con Layout Principal */}
           <Route
@@ -77,6 +81,8 @@ export const AppRouter: React.FC = () => {
             />
             <Route path="teachers" element={guarded(<TeachersPage />, 'DOCENTE_VIEW')} />
             <Route path="students" element={guarded(<StudentsPage />, 'ESTUDIANTE_VIEW')} />
+            <Route path="requests" element={guardedRole(<RequestsPage />, 'UNIVERSIDAD')} />
+            <Route path="approvals" element={guardedRole(<ApprovalsPage />, 'UNIVERSIDAD')} />
 
             {/* Administración y Seguridad */}
             <Route path="users" element={guarded(<UsersPage />, 'USUARIO_VIEW')} />

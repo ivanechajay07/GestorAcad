@@ -3,6 +3,7 @@ package com.gestoracad.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
@@ -29,6 +30,8 @@ public class DtoSede {
     private String code;
 
     @NotBlank(message = "El tipo de sede es obligatorio")
+    @Pattern(regexp = "SEDE_PRINCIPAL|CAMPUS|FILIAL",
+            message = "El tipo debe ser SEDE_PRINCIPAL, CAMPUS o FILIAL")
     private String campusType;
 
     @Size(max = 255, message = "La dirección no puede exceder 255 caracteres")

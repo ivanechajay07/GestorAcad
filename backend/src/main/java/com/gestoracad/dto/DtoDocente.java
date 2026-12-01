@@ -2,6 +2,7 @@ package com.gestoracad.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -45,9 +46,13 @@ public class DtoDocente {
     private String professionalTitle;
 
     @NotBlank(message = "La categoría docente es obligatoria")
+    @Pattern(regexp = "PRINCIPAL|ASOCIADO|AUXILIAR|CONTRATADO",
+            message = "La categoría debe ser PRINCIPAL, ASOCIADO, AUXILIAR o CONTRATADO")
     private String category;
 
     @NotBlank(message = "La dedicación docente es obligatoria")
+    @Pattern(regexp = "TIEMPO_COMPLETO|TIEMPO_PARCIAL|DEDICACION_EXCLUSIVA",
+            message = "La dedicación debe ser TIEMPO_COMPLETO, TIEMPO_PARCIAL o DEDICACION_EXCLUSIVA")
     private String dedication;
 
     @NotBlank(message = "La facultad es obligatoria")

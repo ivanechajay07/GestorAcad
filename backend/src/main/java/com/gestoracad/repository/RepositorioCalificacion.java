@@ -22,17 +22,26 @@ public interface RepositorioCalificacion extends JpaRepository<Calificacion, Lon
 
     Optional<Calificacion> findByEvaluationIdAndStudentId(Long evaluationId, Long studentId);
 
+    Optional<Calificacion> findByEvaluationIdAndStudentIdAndActiveTrueAndDeletedAtIsNull(
+            Long evaluationId, Long studentId);
+
     @Query("SELECT c FROM Calificacion c JOIN FETCH c.evaluation e JOIN FETCH c.student s "
-            + "WHERE e.section.id = :sectionId AND c.active = true")
+            + "WHERE e.section.id = :sectionId AND c.active = true AND c.deletedAt IS NULL")
     List<Calificacion> findActiveBySectionId(@Param("sectionId") Long sectionId);
 
-    @Query("SELECT COUNT(c) FROM Calificacion c WHERE c.student.id = :studentId "
-            + "AND c.active = true AND c.updatedAt >= :since")
+    @Query("SELECT c FROM Calificacion c JOIN FETCH c.evaluation e JOIN FETCH c.student s "
+            + "WHERE e.section.id = :sectionId")
+    List<Calificacion> findAllBySectionId(@Param("sectionId") Long sectionId);
+
+    @Query("SELECT COUNT(c) FROM Calificacion c JOIN c.evaluation e WHERE c.student.id = :studentId "
+            + "AND c.active = true AND c.deletedAt IS NULL "
+            + "AND e.active = true AND e.published = true AND c.updatedAt >= :since")
     long countRecentByStudentId(@Param("studentId") Long studentId,
                                 @Param("since") LocalDateTime since);
 
-    @Query("SELECT MAX(c.updatedAt) FROM Calificacion c WHERE c.student.id = :studentId "
-            + "AND c.active = true AND c.updatedAt >= :since")
+    @Query("SELECT MAX(c.updatedAt) FROM Calificacion c JOIN c.evaluation e WHERE c.student.id = :studentId "
+            + "AND c.active = true AND c.deletedAt IS NULL "
+            + "AND e.active = true AND e.published = true AND c.updatedAt >= :since")
     LocalDateTime findLatestUpdateByStudentId(@Param("studentId") Long studentId,
                                               @Param("since") LocalDateTime since);
 }

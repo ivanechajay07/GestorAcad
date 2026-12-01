@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
@@ -34,6 +35,7 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** Calendario de evaluaciones de los cursos vigentes. */
 export const StudentEvaluationsPanel = ({ courses }: StudentEvaluationsPanelProps) => {
+  const [filter, setFilter] = useState<'all' | 'upcoming' | 'graded'>('all');
   const items: EvaluationItem[] = courses.flatMap((course, courseIndex) =>
     course.grades.map((grade, gradeIndex) => ({
       key: `${course.periodCode}-${course.courseCode}-${grade.evaluationName}-${courseIndex}-${gradeIndex}`,
@@ -71,36 +73,72 @@ export const StudentEvaluationsPanel = ({ courses }: StudentEvaluationsPanelProp
     return (b.date ?? '').localeCompare(a.date ?? '');
   });
 
+  const counts = {
+    all: items.length,
+    upcoming: items.filter((item) => Boolean(item.date && item.date >= current)).length,
+    graded: items.filter((item) => item.score != null).length,
+  };
+  const visibleItems = items.filter((item) => {
+    if (filter === 'upcoming') return Boolean(item.date && item.date >= current);
+    if (filter === 'graded') return item.score != null;
+    return true;
+  });
+
   return (
-    <ul className="student-eval-list">
-      {items.slice(0, 8).map((item) => {
-        const upcoming = Boolean(item.date && item.date >= current);
-        const pending = item.score == null;
-        return (
-          <li className="student-eval-item" key={item.key}>
-            <span className={`student-eval-item__date${upcoming ? ' is-upcoming' : ''}`}>
-              {formatDate(item.date)}
-            </span>
-            <div className="student-eval-item__info">
-              <strong>{item.name}</strong>
-              <span>{item.courseCode} · {item.courseName}</span>
-            </div>
-            <div className="student-eval-item__meta">
-              <span>{evaluationTypeLabel(item.type)}</span>
-              <span>{item.weight}%</span>
-            </div>
-            {pending ? (
-              <Badge variant={upcoming ? 'warning' : 'outline'} size="sm">
-                {upcoming ? 'Próxima' : 'Pendiente'}
-              </Badge>
-            ) : (
-              <Badge variant="outline" size="sm">
-                {item.score}/{item.maxScore}
-              </Badge>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <div className="student-eval">
+      <div className="student-eval-toolbar" role="group" aria-label="Filtrar evaluaciones por estado">
+        {([
+          ['all', 'Todas'],
+          ['upcoming', 'Próximas'],
+          ['graded', 'Calificadas'],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={`student-eval-filter${filter === key ? ' is-active' : ''}`}
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+          >
+            {label}
+            <span>{counts[key]}</span>
+          </button>
+        ))}
+      </div>
+
+      {visibleItems.length === 0 ? (
+        <p className="student-eval-empty">No hay evaluaciones en este filtro.</p>
+      ) : (
+        <ul className="student-eval-list">
+          {visibleItems.map((item) => {
+            const upcoming = Boolean(item.date && item.date >= current);
+            const pending = item.score == null;
+            return (
+              <li className="student-eval-item" key={item.key}>
+                <span className={`student-eval-item__date${upcoming ? ' is-upcoming' : ''}`}>
+                  {formatDate(item.date)}
+                </span>
+                <div className="student-eval-item__info">
+                  <strong>{item.name}</strong>
+                  <span>{item.courseCode} · {item.courseName}</span>
+                </div>
+                <div className="student-eval-item__meta">
+                  <span>{evaluationTypeLabel(item.type)}</span>
+                  <span>{item.weight}%</span>
+                </div>
+                {pending ? (
+                  <Badge variant={upcoming ? 'warning' : 'outline'} size="sm">
+                    {upcoming ? 'Próxima' : 'Pendiente'}
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" size="sm">
+                    {item.score}/{item.maxScore}
+                  </Badge>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 };

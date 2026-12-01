@@ -1,6 +1,7 @@
 package com.gestoracad.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
@@ -26,6 +27,8 @@ public class DtoEspecialidadDocente {
     private String area;
 
     @NotBlank(message = "El nivel de la especialidad es obligatorio")
+    @Pattern(regexp = "BACHILLER|ESPECIALIDAD|MAESTRIA|DOCTORADO|DIPLOMADO",
+            message = "El nivel debe ser BACHILLER, ESPECIALIDAD, MAESTRIA, DOCTORADO o DIPLOMADO")
     private String level;
 
     @Size(max = 200, message = "La institución no puede exceder 200 caracteres")

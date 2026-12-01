@@ -30,4 +30,21 @@ public interface RepositorioPlanCurso extends JpaRepository<PlanCurso, Long> {
     @Query("SELECT COALESCE(SUM(pc.course.credits), 0) FROM PlanCurso pc "
             + "WHERE pc.plan.id = :planId AND pc.active = true")
     Integer sumCreditsByPlanId(@Param("planId") Long planId);
+
+    /**
+     * Cantidad de cursos activos del plan aprobados por el estudiante en actas
+     * cerradas. Cuenta cursos distintos para evitar duplicados por repeticiones.
+     *
+     * @param studentId identificador del estudiante
+     * @param planId    identificador del plan de estudios
+     * @return cantidad de cursos del plan con al menos un detalle aprobado
+     */
+    @Query("SELECT COUNT(DISTINCT pc.course.id) FROM PlanCurso pc "
+            + "WHERE pc.plan.id = :planId AND pc.active = true AND EXISTS ("
+            + "SELECT d.id FROM ActaDetalle d "
+            + "WHERE d.student.id = :studentId AND d.acta.status = 'CERRADA' "
+            + "AND d.acta.section.course.id = pc.course.id "
+            + "AND d.approved = true AND d.active = true)")
+    long countApprovedCoursesByStudentAndPlan(@Param("studentId") Long studentId,
+                                              @Param("planId") Long planId);
 }

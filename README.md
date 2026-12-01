@@ -16,7 +16,7 @@ Plataforma web para la **gestión académica universitaria**. Centraliza la estr
 | **Problema** | La información académica suele estar dispersa entre hojas de cálculo y procesos manuales, sin trazabilidad ni control de acceso. |
 | **Solución** | Una plataforma integrada con una API REST, base de datos normalizada y una interfaz web común para estudiantes, docentes y administradores. |
 | **Alcance** | Universidad, facultades y carreras; periodos, cursos, planes, secciones y matrículas; evaluaciones, notas, asistencia y actas; portales de docente y estudiante; usuarios, roles, permisos y auditoría. |
-| **Resultado** | Aplicación funcional, con 342 pruebas automatizadas, integración continua y auditoría de accesibilidad sin hallazgos. |
+| **Resultado** | Aplicación funcional, con 710 pruebas automatizadas, integración continua, auditoría de accesibilidad y diseño responsive verificado a 1024 y 768 px. |
 
 > **Estado actual:** el sistema está implementado y operativo de extremo a extremo. Los flujos principales están cubiertos por pruebas automatizadas y el proyecto cuenta con integración continua.
 
@@ -53,12 +53,12 @@ La aplicación aplica el modelo de permisos `MODULO_ACCION` y distingue tres per
 
 | Indicador | Valor |
 | :--- | :--- |
-| Operaciones REST | 166 |
+| Operaciones REST | 199 |
 | Controladores | 30 |
 | Roles base / permisos | 3 / 90 |
-| Pruebas automatizadas | 342 (207 backend + 135 frontend) |
-| Cobertura de líneas del backend | 61,1 % (umbral mínimo: 55 %) |
-| Accesibilidad | 0 violaciones detectadas con axe |
+| Pruebas automatizadas | 710 (471 backend + 239 frontend) |
+| Cobertura de líneas del backend | 71,4 % (umbral mínimo: 55 %) |
+| Accesibilidad | Skip link, modales apilados, labels de tabla y scroll focusable; axe sin violaciones en las vistas verificadas |
 
 > Los valores corresponden al estado actual del repositorio y a la última ejecución local de pruebas y reportes.
 
@@ -104,17 +104,24 @@ Los puertos son configurables en el archivo `.env` (`FRONTEND_PORT`, `BACKEND_PO
 | Roles y permisos | `/roles` | Roles, permisos por módulo, duplicado y protección de roles base. |
 | Auditoría | `/audit` | Bitácora de operaciones, filtros, métricas y tendencias de actividad. |
 | Asistente académico | `/assistant` | Consultas sobre normativa y procesos, con base de conocimiento administrable. |
-| Portal docente | `/my-sections` | Secciones en tarjetas, gestión de evaluaciones, historial de asistencia, justificaciones, vista previa del acta, búsqueda de estudiantes, exportación CSV y acciones masivas. |
-| Portal estudiante | `/my-progress` | Cursos en tarjetas, promedio, asistencia detallada, justificación de inasistencias, alertas, horario semanal, evaluaciones, simulador, malla curricular y reporte PDF. |
+| Portal docente | `/my-sections` | Centro de acciones con entregas, justificaciones, actas y clases del día; paleta de comandos (Ctrl/Cmd + K), pestañas sticky con navegación por teclado, ficha lateral del estudiante, secciones en tarjetas con CTA inteligente y accesos rápidos, directorio de estudiantes con promedio y asistencia, libro de notas consolidado con edición en línea, exportación CSV/XLSX y bloqueo optimista, horario semanal consolidado, calendario de evaluaciones y entregas, reportes por sección con evolución por periodo, mensajería directa con búsqueda, adjuntos, envío grupal, confirmación de lectura y actualización en tiempo real por SSE, historial de cambios de notas y actas, exportaciones CSV, publicación y ocultamiento de notas, rúbricas por evaluación con criterios, pesos y competencias, notificaciones por correo y push del navegador, gestión de evaluaciones, importación CSV de notas, materiales y tareas con archivos adjuntos, edición y retiro de contenido, calificación de entregas, historial de asistencia, justificaciones con sustento, comunicados, evaluación docente recibida, solicitud de cambio de nota, revisión de notas solicitada por el estudiante, cierre formal de acta con aprobación y firma SHA-256, rectificación de acta, reporte PDF y acciones masivas. |
+| Portal estudiante | `/my-progress` | Submenú en la barra lateral con iconos, grupos y resumen (alertas, accesos rápidos, próximas entregas y eventos), cursos, trabajo del curso con filtros, bandeja, servicios, evaluación docente, estado de cuenta, horario, calendario de evaluaciones con filtros, calendario académico con agenda, malla curricular con avance por ciclo e historial con resumen. |
+| Solicitudes académicas | `/requests` | Bandeja administrativa para revisar, aprobar o rechazar trámites de estudiantes. |
+| Aprobaciones docentes | `/approvals` | Bandeja de coordinación para aprobar o rechazar cambios de nota y rectificaciones de acta, con nota anterior/nueva, motivo, respuesta y actualización automática del acta. |
 | Perfil | `/profile` | Datos personales, avatar y cambio de contraseña. |
 
 ### Autenticación y control de acceso
 
 - Inicio de sesión institucional con correo o usuario y contraseña.
 - Token de acceso JWT y token de refresco con rotación y revocación.
-- Recuperación de acceso y cierre de sesión auditado.
+- El refresh token se entrega en la cookie `gestoracad_refresh` (`HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth`); el body se mantiene por compatibilidad.
+- Recuperación de acceso por correo con token de un solo uso (30 minutos) y respuesta pública genérica.
+- Cierre de sesión auditado que revoca el token y elimina la cookie.
 - Bloqueo temporal de la cuenta tras 5 intentos fallidos durante 15 minutos.
 - Límite de intentos por dirección IP para mitigar ataques de fuerza bruta.
+- Límite específico de solicitudes de recuperación de contraseña por IP y por correo (ventana deslizante; por defecto 3 solicitudes cada 15 minutos) para evitar el *email bombing*. La respuesta sigue siendo genérica.
+- Limpieza diaria programada de tokens de recuperación usados/expirados y códigos MFA consumidos (retención por defecto: 7 días).
+- Token de servicio opcional `METRICS_TOKEN` para que Prometheus pueda autenticarse sin una cuenta interactiva.
 - Sesión en `sessionStorage` por defecto; opción de mantenerla activa en `localStorage`.
 - Rutas y acciones protegidas por permisos, tanto en el frontend como en el backend.
 
@@ -140,9 +147,22 @@ Los puertos son configurables en el archivo `.env` (`FRONTEND_PORT`, `BACKEND_PO
 
 ### Portales de consulta
 
-- **Portal docente:** secciones en tarjetas, filtros por periodo y acta, pendientes de gestión, creación y edición de evaluaciones, resumen de notas/asistencia, historial acumulado de asistencia, aprobación o rechazo de justificaciones, vista previa del acta, búsqueda de estudiantes, exportación CSV, aviso de cambios sin guardar, acciones masivas y validación del peso.
-- **Portal estudiante:** cursos en tarjetas, promedio final o parcial, horario semanal, calendario de evaluaciones, simulador de nota, malla curricular, asistencia detallada con justificación de inasistencias, alertas académicas, filtros del historial, evolución y constancia/reporte PDF.
+- **Portal docente:** centro de acciones con entregas por calificar, justificaciones pendientes, actas por cerrar y clases del día; bandeja de notificaciones persistentes con entregas y justificaciones; paleta de comandos con búsqueda de secciones, pestañas, estudiantes y acciones; pestañas sticky con navegación por teclado; ficha lateral del estudiante; submenú con panel, horario semanal, calendario y reportes; secciones en tarjetas con CTA según la prioridad y accesos rápidos; libro de notas consolidado con edición en línea, promedio, estado, exportación CSV/XLSX y bloqueo optimista; reportes por sección con promedio, aprobación, asistencia, estudiantes en riesgo y evolución entre periodos; mensajería directa con estudiantes, adjuntos, envío grupal, confirmación de lectura y actualización en tiempo real por SSE; historial de cambios de notas y actas; exportaciones CSV de directorio, acta, horario, calendario y reportes; creación, edición y eliminación de evaluaciones, anuncios, materiales y tareas; publicación y ocultamiento de notas; rúbricas por evaluación con criterios, pesos y evaluación por competencias; notificaciones por correo y push del navegador; importación de notas desde CSV, publicación de materiales y tareas con archivos adjuntos, calificación de entregas con retroalimentación, autoguardado de notas y asistencia, resumen de notas/asistencia, historial de asistencia, justificaciones con sustento, comunicados con estadística de lectura, evaluación docente recibida con criterios y comentarios anónimos, reporte PDF integral de la sección, validación previa al cierre, solicitud formal de cambio de nota, revisión de notas solicitada por el estudiante, cierre formal de acta con aprobación y firma SHA-256, rectificación de acta, y búsqueda de estudiantes. Atajos: `Ctrl/Cmd + K` abre la paleta contextual y `Ctrl/Cmd + S` guarda notas o el libro consolidado.
+- **Aprobaciones docentes:** coordinación revisa cambios de nota y rectificaciones de acta con nota anterior/nueva, motivo y respuesta; al aprobar se actualiza la calificación, se reabre y recalcula el acta cuando corresponde, se notifica al docente y al estudiante, y todo queda auditado.
+- **Flujo académico formal:** el docente solicita el cierre del acta y coordinación lo aprueba; al cerrar se calcula un SHA-256 sobre una representación canónica del acta y se registra firma, autor y fecha. El estudiante puede solicitar revisión de una nota publicada; el docente acepta (genera una solicitud de cambio para coordinación) o rechaza con respuesta, y el estudiante consulta el estado.
+- **Notificaciones:** avisos persistentes en la aplicación, correo transaccional con outbox y reintentos, preferencias por usuario y push local del navegador. El correo queda deshabilitado por defecto hasta configurar SMTP.
+- **Portal estudiante:** submenú en la barra lateral, con iconos, grupos, enlaces directos por `?view=` y estado activo, que agrupa resumen, cursos, trabajo del curso, bandeja, servicios, horario semanal, calendario de evaluaciones, calendario académico, malla curricular e historial. Incluye resumen con alertas, accesos rápidos, próximas entregas y eventos; trabajo del curso con materiales y filtros de tareas; bandeja con comunicados, notificaciones y mensajería con docentes; calendario con filtros y agenda lateral; malla con avance por ciclo e historial con resumen. Además incorpora evaluación docente, estado de cuenta, trámites, constancia de matrícula, materiales y tareas con archivos, notificaciones persistentes en la bandeja y el encabezado global, simulador y reporte PDF.
 - Ambos portales se limitan automáticamente a la cuenta autenticada.
+
+#### Atajos del portal docente
+
+| Atajo | Acción |
+|---|---|
+| `Ctrl/Cmd + K` | Abre la paleta contextual: secciones, pestañas, estudiantes y acciones. |
+| `Ctrl/Cmd + S` | Guarda las notas de la evaluación o el libro consolidado si hay cambios. |
+| `←` / `→` | Navega entre las pestañas de la sección con el foco en la barra. |
+| `Inicio` / `Fin` | Salta a la primera o última pestaña. |
+| `Esc` | Cierra la paleta, el panel lateral o el diálogo activo. |
 
 ### Administración y trazabilidad
 
@@ -375,6 +395,21 @@ Las variables principales se definen en `.env`:
 | `OPENAI_MODEL` | Modelo opcional de OpenAI | `gpt-4o-mini` |
 | `ASSISTANT_MAX_TOKENS` | Límite de respuesta del asistente | `800` |
 | `ASSISTANT_TEMPERATURE` | Creatividad del asistente | `0.2` |
+| `MAIL_ENABLED` | Activa el envío de correos de notificación | `false` |
+| `MAIL_HOST` | Servidor SMTP | vacío |
+| `MAIL_PORT` | Puerto SMTP | `587` |
+| `MAIL_USERNAME` | Usuario SMTP | vacío |
+| `MAIL_PASSWORD` | Contraseña SMTP | vacío |
+| `MAIL_SMTP_AUTH` | Autenticación SMTP | `true` |
+| `MAIL_SMTP_STARTTLS` | STARTTLS SMTP | `true` |
+| `PORTAL_BASE_URL` | URL pública usada en los enlaces de correo | `http://localhost:3010` |
+| `FRONTEND_URL` | URL pública del frontend para el enlace de recuperación de contraseña | `http://localhost:3010` |
+| `COOKIE_SECURE` | Marca la cookie de refresh como `Secure` (requiere HTTPS) | `false` en local; `true` en producción |
+| `METRICS_TOKEN` | Token de servicio para el scraping de métricas (vacío = deshabilitado) | vacío |
+| `FORGOT_MAX_ATTEMPTS` | Solicitudes de recuperación permitidas por IP/correo dentro de la ventana | `3` |
+| `FORGOT_WINDOW_SECONDS` | Tamaño de la ventana deslizante de recuperación | `900` |
+| `SECURITY_CLEANUP_CRON` | Expresión cron de la limpieza de tokens | `0 0 3 * * *` |
+| `SECURITY_CLEANUP_RETENTION_DAYS` | Días de retención de tokens usados/expirados | `7` |
 
 Para generar una clave JWT segura:
 
@@ -383,6 +418,8 @@ openssl rand -base64 48
 ```
 
 También se admiten `LOGIN_MAX_ATTEMPTS` y `LOGIN_WINDOW_SECONDS` para ajustar el límite de intentos por IP.
+
+> **Multi-instancia:** los límites de login y recuperación usan una ventana deslizante en memoria. Con más de una réplica del backend cada instancia contabiliza sus propias solicitudes, por lo que se recomienda un almacén compartido (Redis) o limitar el tráfico en el API Gateway/Nginx.
 
 ---
 
@@ -421,6 +458,8 @@ MySQL 8 se inicializa automáticamente al crear el volumen por primera vez. Los 
 
 Las migraciones de referencia están en `backend/src/main/resources/db/migration`. `V1__baseline.sql` representa el esquema actual; los cambios posteriores se agregan como `V2__descripcion.sql`, `V3__...`, etc.
 
+`V31__recuperacion_contrasena.sql` crea la tabla `tb_recuperacion_contrasena`, que almacena únicamente el hash SHA-256 del token de recuperación, su expiración y la marca de uso. La migración se valida sobre MySQL 8 en la prueba de integración con Testcontainers.
+
 ### Respaldos
 
 ```powershell
@@ -454,10 +493,45 @@ Todas las respuestas **JSON** usan una estructura uniforme:
 
 ### Autenticación
 
-1. `POST /api/v1/auth/login` devuelve el token de acceso, el token de refresco y los permisos del usuario.
+1. `POST /api/v1/auth/login` devuelve el token de acceso, el token de refresco (también en el body por compatibilidad) y los permisos del usuario. Además emite la cookie `gestoracad_refresh` con `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth` y `Max-Age` igual a la vigencia del refresh.
 2. Las peticiones protegidas incluyen `Authorization: Bearer <token>`.
-3. `POST /api/v1/auth/refresh` renueva la sesión y rota el token de refresco.
-4. `POST /api/v1/auth/logout` revoca la sesión.
+3. `POST /api/v1/auth/refresh` renueva la sesión usando la cookie HttpOnly o, por compatibilidad, el `refreshToken` del body; rota el token y vuelve a emitir la cookie.
+4. `POST /api/v1/auth/logout` revoca el token del body o de la cookie y elimina la cookie (`Max-Age=0`).
+5. `POST /api/v1/auth/forgot-password` genera un token de un solo uso, guarda solo su hash SHA-256 y envía por correo el enlace `${FRONTEND_URL}/reset-password?token=...`. La respuesta es siempre genérica.
+6. `POST /api/v1/auth/reset-password` consume el token (válido 30 minutos y de un solo uso), valida la política de contraseñas y actualiza la credencial.
+
+> La recuperación de contraseña requiere `MAIL_ENABLED=true` y un servidor SMTP configurado. Sin SMTP, la solicitud responde igual (sin revelar si el correo existe) pero no se envía el mensaje.
+>
+> `POST /api/v1/auth/forgot-password` aplica una ventana deslizante por IP (`forgot:ip:<ip>`) y por correo normalizado (`forgot:email:<email>`). Al superar `FORGOT_MAX_ATTEMPTS` (3 por defecto) en `FORGOT_WINDOW_SECONDS` (900 por defecto) no se genera token ni se envía correo; la respuesta HTTP sigue siendo la misma y el bloqueo se audita con el correo enmascarado.
+
+### Observabilidad
+
+- `GET /actuator/health` y `GET /actuator/info` son públicos. Las sondas de disponibilidad están habilitadas en `/actuator/health/liveness` y `/actuator/health/readiness`.
+- `GET /actuator/metrics/**` y `GET /actuator/prometheus` requieren autenticación y rol `ROLE_UNIVERSIDAD`.
+- Para el scraping sin una cuenta interactiva, define `METRICS_TOKEN` y envía la cabecera `X-Metrics-Token`. El valor solo se acepta por cabecera (nunca por query param), se compara en tiempo constante y no se registra en logs. Si la variable está vacía el header se ignora.
+
+Ejemplo de configuración de Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: gestoracad
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["backend:8080"]
+    http_headers:
+      X-Metrics-Token:
+        values: ["<METRICS_TOKEN>"]
+```
+
+Con `curl`:
+
+```bash
+curl -H "X-Metrics-Token: $METRICS_TOKEN" http://localhost:8080/actuator/prometheus
+```
+
+- La limpieza de tokens de seguridad se ejecuta con `SECURITY_CLEANUP_CRON` (por defecto `0 0 3 * * *`) y elimina tokens de recuperación usados o expirados y códigos MFA consumidos con antigüedad mayor a `SECURITY_CLEANUP_RETENTION_DAYS` (7 por defecto).
+- Prometheus debe apuntar a `http://<backend>:8080/actuator/prometheus`; el endpoint no debe publicarse sin TLS ni control de red.
+- Los respaldos se generan con `scripts/backup-db.ps1` y se restauran con `scripts/restore-db.ps1`; conviene programarlos y verificarlos periódicamente antes de desplegar migraciones.
 
 ### Exportaciones
 
@@ -467,14 +541,76 @@ Todas las respuestas **JSON** usan una estructura uniforme:
 - `GET /api/v1/reports/sections/{id}/acta.pdf`: acta de evaluación en PDF.
 - `GET /api/v1/portal/student/sections/{id}/constancia.pdf`: constancia de notas del estudiante en PDF.
 - `GET /api/v1/portal/student/report.pdf`: reporte de avance académico y malla curricular en PDF.
+- `GET /api/v1/portal/student/enrollment.pdf`: constancia de matrícula en PDF.
 - `GET /api/v1/portal/student/sections/{id}/attendance`: asistencia diaria del estudiante en una sección, con el estado de sus justificaciones.
 - `POST /api/v1/portal/student/attendance/{id}/justification`: solicitud de justificación de una ausencia o tardanza.
+- `GET /api/v1/portal/student/announcements`: comunicados de los cursos del estudiante con estado de lectura.
+- `PUT /api/v1/portal/student/announcements/{id}/read`: marca un comunicado como leído.
+- `GET /api/v1/portal/student/coursework`: materiales y tareas de los cursos del estudiante.
+- `POST /api/v1/portal/student/tasks/{id}/submission`: registra o actualiza la entrega de una tarea.
+- `GET /api/v1/requests`: bandeja administrativa de solicitudes académicas.
+- `PUT /api/v1/requests/{id}`: aprueba o rechaza una solicitud académica.
+- `GET /api/v1/portal/student/requests`: solicitudes y trámites del estudiante autenticado.
+- `POST /api/v1/portal/student/requests`: registra una solicitud académica.
+- `PUT /api/v1/portal/student/requests/{id}/cancel`: cancela una solicitud pendiente.
+- `PUT /api/v1/portal/teacher/evaluations/{id}/publish`: publica u oculta las notas de una evaluación para los estudiantes.
+- `GET /api/v1/portal/teacher/sections/{id}/gradebook`: libro de notas consolidado con evaluaciones, estudiantes, promedio y estado.
+- `PUT /api/v1/portal/teacher/sections/{id}/gradebook`: guarda cambios de notas en lote, limpia celdas y devuelve la matriz recalculada.
+- `GET /api/v1/portal/teacher/sections/{id}/gradebook.xlsx`: exporta el libro consolidado en Excel con formato y panel congelado.
+- `GET /api/v1/portal/teacher/evaluations/{id}/rubric`: obtiene los criterios y competencias de la rúbrica.
+- `PUT /api/v1/portal/teacher/evaluations/{id}/rubric`: crea o reemplaza los criterios; los pesos deben sumar 100.
+- `GET /api/v1/portal/teacher/evaluations/{id}/students/{studentId}/rubric`: puntajes de rúbrica del estudiante.
+- `PUT /api/v1/portal/teacher/evaluations/{id}/students/{studentId}/rubric`: puntúa criterios, calcula y actualiza la nota.
+- `GET /api/v1/portal/student/evaluations/{id}/rubric`: consulta de solo lectura de la rúbrica y competencias del estudiante.
+- `GET /api/v1/portal/teacher/sections/{id}/messages`: conversaciones de mensajería de la sección.
+- `POST /api/v1/portal/teacher/sections/{id}/messages/{studentId}`: envía un mensaje directo a un estudiante.
+- `POST /api/v1/portal/teacher/sections/{id}/messages/{studentId}/attachment`: envía un mensaje con adjunto.
+- `POST /api/v1/portal/teacher/sections/{id}/messages/broadcast`: envía un mensaje a todos los estudiantes de la sección.
+- `GET /api/v1/portal/student/messages`: conversaciones del estudiante.
+- `POST /api/v1/portal/student/messages/{sectionId}/{teacherId}/attachment`: responde a un docente con un adjunto.
+- `GET /api/v1/files/messages/{id}`: descarga autenticada del adjunto de un mensaje.
+- `GET /api/v1/portal/messages/stream`: canal SSE autenticado para recibir mensajes en tiempo real.
+- `POST /api/v1/portal/teacher/evaluations/{id}/students/{studentId}/change-requests`: solicita un cambio de nota con motivo.
+- `POST /api/v1/portal/teacher/sections/{id}/act-rectification-requests`: solicita la rectificación de un acta cerrada.
+- `POST /api/v1/portal/teacher/sections/{id}/act-closure-requests`: solicita el cierre formal del acta.
+- `GET /api/v1/portal/teacher/sections/{id}/grade-reviews`: revisiones de nota solicitadas por estudiantes.
+- `PUT /api/v1/portal/teacher/grade-reviews/{id}`: aprueba o rechaza una revisión de nota.
+- `POST /api/v1/portal/student/evaluations/{id}/review-requests`: solicita la revisión de una nota publicada.
+- `GET /api/v1/portal/student/review-requests`: estado de las revisiones solicitadas por el estudiante.
+- `GET /api/v1/notifications/preferences`: preferencias de correo y push del usuario.
+- `PUT /api/v1/notifications/preferences`: actualiza las preferencias de notificación.
+- `GET /api/v1/portal/teacher/sections/{id}/docente-requests`: solicitudes de cambio de nota y rectificación de la sección.
+- `GET /api/v1/coordinator/requests`: bandeja de solicitudes docentes para coordinación.
+- `PUT /api/v1/coordinator/requests/{id}`: aprueba o rechaza una solicitud docente y aplica sus efectos.
+- `GET /api/v1/portal/student/notifications`: notificaciones persistentes del estudiante.
+- `GET /api/v1/portal/student/notifications/unread-count`: cantidad de notificaciones sin leer.
+- `PUT /api/v1/portal/student/notifications/{id}/read`: marca una notificación como leída.
+- `PUT /api/v1/portal/student/notifications/read-all`: marca todas las notificaciones como leídas.
+- `GET /api/v1/portal/student/teacher-evaluations`: evaluaciones docentes registradas por el estudiante.
+- `POST /api/v1/portal/student/sections/{id}/teacher-evaluation`: registra o actualiza la evaluación docente.
+- `GET /api/v1/portal/teacher/sections/{id}/teacher-evaluations`: evaluaciones anónimas recibidas por el docente.
+- `GET /api/v1/portal/student/payments`: estado de cuenta y obligaciones del estudiante.
+- `GET /api/v1/files/materials/{id}`: descarga autenticada del archivo de un material.
+- `GET /api/v1/files/submissions/{id}`: descarga autenticada del archivo de una entrega.
+- `GET /api/v1/files/justifications/{id}`: descarga autenticada del sustento de una justificación.
 - `GET /api/v1/portal/teacher/sections/{id}/evaluations`: evaluaciones de una sección propia.
 - `POST /api/v1/portal/teacher/sections/{id}/evaluations`: crea una evaluación en una sección propia.
 - `PUT /api/v1/portal/teacher/evaluations/{id}`: actualiza una evaluación propia.
 - `GET /api/v1/portal/teacher/sections/{id}/attendance/history`: historial acumulado de asistencia de la sección.
 - `GET /api/v1/portal/teacher/sections/{id}/justifications`: justificaciones de asistencia de la sección.
 - `PUT /api/v1/portal/teacher/justifications/{id}`: aprobación o rechazo de una justificación.
+- `GET /api/v1/portal/teacher/sections/{id}/announcements`: comunicados de la sección con estadística de lectura.
+- `POST /api/v1/portal/teacher/sections/{id}/announcements`: publica un comunicado en la sección.
+- `DELETE /api/v1/portal/teacher/announcements/{id}`: retira un comunicado propio.
+- `GET /api/v1/portal/teacher/sections/{id}/report.pdf`: reporte PDF con evaluaciones, promedios, asistencia y estado del acta.
+- `GET /api/v1/portal/teacher/sections/{id}/materials`: materiales publicados en la sección.
+- `POST /api/v1/portal/teacher/sections/{id}/materials`: publica un material o enlace.
+- `DELETE /api/v1/portal/teacher/materials/{id}`: retira un material.
+- `GET /api/v1/portal/teacher/sections/{id}/tasks`: tareas de la sección con número de entregas.
+- `POST /api/v1/portal/teacher/sections/{id}/tasks`: publica una tarea.
+- `DELETE /api/v1/portal/teacher/tasks/{id}`: retira una tarea.
+- `GET /api/v1/portal/teacher/tasks/{id}/submissions`: entregas registradas de una tarea.
+- `PUT /api/v1/portal/teacher/submissions/{id}`: califica una entrega con retroalimentación.
 - `GET /api/v1/portal/teacher/sections/{id}/acta/preview`: vista previa del acta con promedios preliminares.
 
 ---
@@ -483,15 +619,20 @@ Todas las respuestas **JSON** usan una estructura uniforme:
 
 - Contraseñas cifradas con BCrypt y política de complejidad mínima.
 - JWT firmado, sin estado, con separación entre token de acceso y de refresco.
-- Rotación y revocación del token de refresco; el logout invalida la sesión.
+- Refresh token en cookie `HttpOnly` (`SameSite=Strict`, `Path=/api/v1/auth`) con `Secure` configurable mediante `COOKIE_SECURE`.
+- Rotación y revocación del token de refresco; el logout invalida la sesión y borra la cookie.
+- Recuperación de contraseña con token de un solo uso: solo se persiste su hash SHA-256, expira en 30 minutos y se invalidan los tokens previos.
+- Límite de solicitudes de recuperación por IP y correo con auditoría enmascarada y respuesta genérica.
+- Limpieza programada de tokens de recuperación usados/expirados y códigos MFA consumidos.
 - Autorización por permisos en cada operación del backend.
 - Bloqueo de cuenta tras 5 intentos fallidos durante 15 minutos.
 - Límite de intentos de login por IP con respuesta HTTP 429.
-- Cabeceras de seguridad: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security` y `Content-Security-Policy`.
-- CORS restringido a orígenes configurados.
-- Actuator endurecido y perfil de producción con validación de secretos.
+- Cabeceras de seguridad: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security`, `Content-Security-Policy`, `Permissions-Policy` (`geolocation=(), microphone=(), camera=()`) y `Cross-Origin-Opener-Policy: same-origin`. Nginx añade además `Cross-Origin-Resource-Policy: same-origin`.
+- CORS restringido a orígenes configurados, con credenciales para permitir la cookie de refresh.
+- Actuator endurecido: health/info públicos; métricas y Prometheus solo para `ROLE_UNIVERSIDAD` o para el token de servicio `METRICS_TOKEN` enviado en `X-Metrics-Token`.
 - Credenciales y secretos fuera del repositorio mediante `.env`.
 - Auditoría inmutable de operaciones sensibles.
+- Autenticación multifactor (MFA/TOTP) con códigos de recuperación de un solo uso almacenados como hash y bloqueo temporal tras intentos fallidos.
 
 ---
 
@@ -499,10 +640,11 @@ Todas las respuestas **JSON** usan una estructura uniforme:
 
 | Ámbito | Herramientas | Resultado |
 | :--- | :--- | :--- |
-| Backend | JUnit 5, Mockito, MockMvc, `@DataJpaTest`, ArchUnit | 207 pruebas, 0 fallos |
-| Frontend | Vitest 5, jsdom, oxlint | 135 pruebas, 0 fallos |
-| Cobertura | JaCoCo, umbral obligatorio del 55 % | 61,1 % de líneas |
-| Accesibilidad | axe-core | 0 violaciones en vistas principales, modales y móvil |
+| Backend | JUnit 5, Mockito, MockMvc, `@DataJpaTest`, ArchUnit | 471 pruebas, 0 fallos |
+| Frontend | Vitest 5, jsdom, oxlint | 239 pruebas, 0 fallos |
+| Cobertura | JaCoCo, umbral obligatorio del 55 % | 71,4 % de líneas |
+| E2E | Playwright + Chrome/Chromium | 9 pruebas de humo de los tres roles y responsive |
+| Accesibilidad | axe-core y pruebas de teclado | 0 violaciones en las vistas y viewports verificados |
 | Integración continua | GitHub Actions | Java 21 y Node 24 en cada push o pull request a `main` y `develop` |
 
 ### Ejecutar las pruebas

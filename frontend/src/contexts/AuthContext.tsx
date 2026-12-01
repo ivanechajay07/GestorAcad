@@ -18,6 +18,10 @@ export interface UserProfile {
   avatar?: string;
 }
 
+export type LoginResult =
+  | { mfaRequired: false }
+  | { mfaRequired: true; mfaToken: string };
+
 interface AuthContextType {
   user: UserProfile | null;
   token: string | null;
@@ -26,7 +30,8 @@ interface AuthContextType {
   permissions: string[];
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (usernameOrEmail: string, password: string, remember?: boolean) => Promise<void>;
+  login: (usernameOrEmail: string, password: string, remember?: boolean) => Promise<LoginResult>;
+  verifyMfa: (mfaToken: string, code: string, remember?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (patch: Partial<UserProfile>) => void;
   hasPermission: (permission: string) => boolean;
@@ -124,17 +129,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.clearInterval(id);
   }, [user]);
 
-  const login = useCallback(async (usernameOrEmail: string, password: string, remember = false) => {
+  const login = useCallback(
+    async (usernameOrEmail: string, password: string, remember = false): Promise<LoginResult> => {
+      setIsLoading(true);
+      try {
+        const response = await authService.login({ usernameOrEmail, password });
+        if (!response.success || !response.data) {
+          throw new Error(response.message || 'Error de autenticación');
+        }
+
+        // Desafío MFA: no hay sesión todavía; solo se conserva el token temporal
+        // para completar la verificación en el segundo paso.
+        if (response.data.mfaRequired) {
+          if (!response.data.mfaToken) {
+            throw new Error('No se pudo iniciar la verificación en dos pasos. Inténtalo de nuevo.');
+          }
+          return { mfaRequired: true, mfaToken: response.data.mfaToken };
+        }
+
+        const accessToken = response.data.token;
+        if (!accessToken) {
+          throw new Error(response.message || 'Error de autenticación');
+        }
+
+        const profile = mapAuthUser(response.data);
+        // El refresh token viene en una cookie HttpOnly; solo persistimos el acceso.
+        tokenStorage.saveTokens(accessToken, undefined, remember);
+        tokenStorage.saveUser(profile, remember);
+        setToken(accessToken);
+        setUser(profile);
+        return { mfaRequired: false };
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
+
+  const verifyMfa = useCallback(async (mfaToken: string, code: string, remember = false) => {
     setIsLoading(true);
     try {
-      const response = await authService.login({ usernameOrEmail, password });
+      const response = await authService.verifyMfa(mfaToken, code);
       if (!response.success || !response.data) {
-        throw new Error(response.message || 'Error de autenticación');
+        throw new Error(response.message || 'No se pudo completar la verificación.');
       }
+
+      const accessToken = response.data.token;
+      if (!accessToken) {
+        throw new Error('La verificación no devolvió una sesión válida.');
+      }
+
       const profile = mapAuthUser(response.data);
-      tokenStorage.saveTokens(response.data.token, response.data.refreshToken, remember);
+      tokenStorage.saveTokens(accessToken, undefined, remember);
       tokenStorage.saveUser(profile, remember);
-      setToken(response.data.token);
+      setToken(accessToken);
       setUser(profile);
     } finally {
       setIsLoading(false);
@@ -143,9 +191,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = useCallback(async () => {
     try {
-      const refreshToken = tokenStorage.getRefreshToken();
       if (tokenStorage.getAccessToken()) {
-        await authService.logout(refreshToken ?? undefined);
+        // El backend revoca la cookie HttpOnly; no se envía refresh token en el cuerpo.
+        await authService.logout();
       }
     } catch {
       // La sesión local se limpia aunque falle la llamada al backend
@@ -189,6 +237,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user && !!token,
         isLoading,
         login,
+        verifyMfa,
         logout,
         updateUser,
         hasPermission,

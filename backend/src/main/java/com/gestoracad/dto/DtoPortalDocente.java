@@ -34,6 +34,9 @@ public class DtoPortalDocente {
         private long evaluations;
         private String actaStatus;
         private String schedule;
+        private String classroom;
+        private long pendingSubmissions;
+        private long pendingJustifications;
 
         public Long getId() { return id; }
         public void setId(Long id) { this.id = id; }
@@ -53,5 +56,11 @@ public class DtoPortalDocente {
         public void setActaStatus(String actaStatus) { this.actaStatus = actaStatus; }
         public String getSchedule() { return schedule; }
         public void setSchedule(String schedule) { this.schedule = schedule; }
+        public String getClassroom() { return classroom; }
+        public void setClassroom(String classroom) { this.classroom = classroom; }
+        public long getPendingSubmissions() { return pendingSubmissions; }
+        public void setPendingSubmissions(long pendingSubmissions) { this.pendingSubmissions = pendingSubmissions; }
+        public long getPendingJustifications() { return pendingJustifications; }
+        public void setPendingJustifications(long pendingJustifications) { this.pendingJustifications = pendingJustifications; }
     }
 }

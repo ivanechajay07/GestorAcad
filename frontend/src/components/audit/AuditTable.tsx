@@ -27,7 +27,9 @@ interface AuditTableProps {
  * depender del color ni de tooltips.
  */
 export const AuditTable: React.FC<AuditTableProps> = ({ logs, now }) => (
-  <div className="data-table-wrap">
+  <>
+  <p className="table-scroll-hint table-scroll-hint--wide">Desliza para ver más columnas →</p>
+  <div className="data-table-wrap" role="region" aria-label="Bitácora de auditoría" tabIndex={0}>
     <table className="data-table data-table--stack audit-table">
       <caption className="sr-only">
         Bitácora de auditoría con acción, usuario, dispositivo e IP, detalle y fecha con hora.
@@ -108,4 +110,5 @@ export const AuditTable: React.FC<AuditTableProps> = ({ logs, now }) => (
       </tbody>
     </table>
   </div>
+  </>
 );

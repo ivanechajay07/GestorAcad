@@ -26,6 +26,13 @@ public class MapeadorAsignacionDocente {
         dto.setCourse(entity.getCourse());
         dto.setCourseCode(entity.getCourseCode());
         dto.setSection(entity.getSection());
+        if (entity.getSectionRef() != null) {
+            dto.setSectionId(entity.getSectionRef().getId());
+            dto.setSectionCode(entity.getSectionRef().getCode());
+            if (entity.getSectionRef().getPeriod() != null) {
+                dto.setPeriodCode(entity.getSectionRef().getPeriod().getCode());
+            }
+        }
         dto.setCredits(entity.getCredits());
         dto.setTheoryHours(entity.getTheoryHours());
         dto.setPracticeHours(entity.getPracticeHours());

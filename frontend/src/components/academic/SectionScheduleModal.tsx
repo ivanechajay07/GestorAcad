@@ -78,19 +78,26 @@ export const SectionScheduleModal: React.FC<Props> = ({ section, onClose, onChan
     }
   };
 
+  const isScheduleDirty =
+    form.day !== 'LUNES'
+    || form.startTime !== '08:00'
+    || form.endTime !== '10:00'
+    || (form.classroom ?? '') !== (section.classroom ?? '');
+
   return (
     <AcademicModal
       title={`Horario · ${section.courseCode}-${section.code}`}
       subtitle={`${section.courseName} · ${section.periodCode}`}
       icon={<CalendarClock size={20} color="var(--accent-cyan)" />}
       maxWidth="720px"
+      isDirty={isScheduleDirty}
       onClose={onClose}
     >
       {loading ? (
         <LoadingSpinner message="Cargando horarios..." />
       ) : (
         <>
-          <div className="data-table-wrap" style={{ marginBottom: '16px' }}>
+          <div className="data-table-wrap" role="region" aria-label="Horario de la sección" tabIndex={0} style={{ marginBottom: '16px' }}>
             <table className="data-table data-table--stack">
               <colgroup>
               <col style={{ width: '18%' }} />
@@ -130,18 +137,18 @@ export const SectionScheduleModal: React.FC<Props> = ({ section, onClose, onChan
           </div>
 
           <form onSubmit={handleAdd} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', alignItems: 'end' }}>
-            <AcademicField label="Día">
+            <AcademicField label="Día" required valid={Boolean(form.day)}>
               <Select style={academicInputStyle} value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })}>
                 {DAYS.map((day) => <option key={day} value={day}>{day}</option>)}
               </Select>
             </AcademicField>
-            <AcademicField label="Inicio" htmlFor="schedule-start">
+            <AcademicField label="Inicio" htmlFor="schedule-start" required valid={Boolean(form.startTime)}>
               <input id="schedule-start" style={academicInputStyle} type="time" required value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} />
             </AcademicField>
-            <AcademicField label="Fin" htmlFor="schedule-end">
+            <AcademicField label="Fin" htmlFor="schedule-end" required valid={Boolean(form.endTime) && form.endTime > form.startTime}>
               <input id="schedule-end" style={academicInputStyle} type="time" required value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
             </AcademicField>
-            <AcademicField label="Aula" htmlFor="schedule-room">
+            <AcademicField label="Aula" htmlFor="schedule-room" optional valid={(form.classroom ?? '').trim().length > 0}>
               <input id="schedule-room" style={academicInputStyle} value={form.classroom ?? ''} onChange={(e) => setForm({ ...form, classroom: e.target.value })} />
             </AcademicField>
             <Button type="submit" size="sm" isLoading={saving} leftIcon={<Plus size={15} />}>Agregar</Button>

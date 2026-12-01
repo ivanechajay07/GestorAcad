@@ -25,6 +25,14 @@ public interface RepositorioUsuario extends JpaRepository<Usuario, Long> {
     @Query("SELECT u FROM Usuario u LEFT JOIN FETCH u.roles r LEFT JOIN FETCH r.permissions WHERE u.email = :email")
     Optional<Usuario> findByEmailWithRolesAndPermissions(@Param("email") String email);
 
+    /**
+     * Recupera solo la versión de tokens vigente de una cuenta.
+     * Se usa en el filtro JWT para validar el claim {@code ver} sin cargar la
+     * entidad completa ni sus relaciones en cada petición.
+     */
+    @Query("SELECT u.tokenVersion FROM Usuario u WHERE u.username = :username")
+    Optional<Integer> findTokenVersionByUsername(@Param("username") String username);
+
     boolean existsByUsername(String username);
     boolean existsByEmail(String email);
 

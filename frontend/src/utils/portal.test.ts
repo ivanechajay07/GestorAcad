@@ -14,6 +14,7 @@ import {
   periodAverage,
   projectedCourseAverage,
   requiredPendingAverage,
+  reviewStatusSummary,
   totalEvaluationWeight,
 } from './portal';
 
@@ -139,6 +140,31 @@ describe('utilidades del portal del estudiante', () => {
       { period: '2025-II', average: 18 },
       { period: '2026-II', average: 15 },
     ]);
+  });
+
+  it('distingue una revisión derivada a coordinación de una aprobación final', () => {
+    expect(reviewStatusSummary('PENDIENTE')).toEqual({ label: 'Pendiente', variant: 'warning' });
+    expect(reviewStatusSummary('APROBADA', 'Enviada a coordinación para validación')).toEqual({
+      label: 'Derivada a coordinación',
+      variant: 'warning',
+    });
+    expect(reviewStatusSummary('APROBADA', 'La nota fue corregida por coordinación académica')).toEqual({
+      label: 'Derivada a coordinación',
+      variant: 'warning',
+    });
+    expect(reviewStatusSummary('APROBADA', 'Aprobada por el docente')).toEqual({
+      label: 'Aprobada',
+      variant: 'success',
+    });
+    expect(reviewStatusSummary('APROBADA')).toEqual({ label: 'Aprobada', variant: 'success' });
+  });
+
+  it('marca como rechazada una revisión rechazada aunque tenga respuesta', () => {
+    expect(reviewStatusSummary('RECHAZADA', 'La nota registrada es correcta')).toEqual({
+      label: 'Rechazada',
+      variant: 'danger',
+    });
+    expect(reviewStatusSummary('RECHAZADA')).toEqual({ label: 'Rechazada', variant: 'danger' });
   });
 
   it('calcula el promedio proyectado y la nota pendiente necesaria', () => {

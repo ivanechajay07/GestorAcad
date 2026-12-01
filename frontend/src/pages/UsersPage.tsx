@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Select } from '../components/ui/Select';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -14,42 +14,36 @@ import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SectionHeader } from '../components/ui/SectionHeader';
 import { FormSummary } from '../components/ui/FormSummary';
+import { FormField } from '../components/ui/FormField';
+import { PasswordInput } from '../components/ui/PasswordInput';
+import { DataTable } from '../components/ui/DataTable';
+import type { ActiveFilterChip, DataTableColumn, DataTableSort } from '../components/ui/DataTable';
 import { Pagination } from '../components/ui/Pagination';
+import { Toolbar } from '../components/ui/Toolbar';
 import { ViewToggle } from '../components/ui/ViewToggle';
-import { formControlStyle, formLabelStyle } from '../components/ui/formStyles';
+import { formControlStyle } from '../components/ui/formStyles';
 import {
-  Users, 
-  UserPlus, 
+  Users,
+  UserPlus,
   RefreshCw,
   Power,
   Mail,
   Building2,
   Pencil,
-
+  Search,
   Download,
   ImagePlus,
-  Check,
-  X,
+  AlertCircle,
+  UserRound,
+  Phone,
+  ShieldCheck,
 } from 'lucide-react';
-import { evaluatePassword, PASSWORD_MAX_LENGTH, isPasswordSecure } from '../utils/passwordPolicy';
+import { PASSWORD_MAX_LENGTH, isPasswordSecure } from '../utils/passwordPolicy';
 import { getApiErrorMessage } from '../utils/apiErrors';
 import { defaultListViewMode } from '../utils/viewMode';
 
-const labelStyle = formLabelStyle;
 const inputStyle = formControlStyle;
-
-const PasswordRules: React.FC<{ value: string }> = ({ value }) => (
-  <ul className="password-rules" aria-label="Requisitos de la contraseña">
-    {evaluatePassword(value).map((rule) => (
-      <li key={rule.id} className={rule.valid ? 'is-valid' : ''}>
-        {rule.valid
-          ? <Check size={12} aria-hidden="true" />
-          : <X size={12} aria-hidden="true" />}
-        {rule.label}
-      </li>
-    ))}
-  </ul>
-);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const roleLabel = (role: string): string =>
   role
@@ -85,7 +79,14 @@ export const UsersPage: React.FC = () => {
   const { confirm } = useConfirm();
   const [users, setUsers] = useState<UserResponse[]>([]);
   const [page, setPage] = useState(1);
-  const PAGE_SIZE = 8;
+  const [pageSize, setPageSize] = useState(8);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string | number>>(new Set());
+  const [busyUserId, setBusyUserId] = useState<number | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'cards' | 'table'>(defaultListViewMode);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +107,8 @@ export const UsersPage: React.FC = () => {
     roles: ['ROLE_DOCENTE'],
   });
 
-  const [editOpen, setEditOpen] = useState(false);  const [editingUser, setEditingUser] = useState<UserResponse | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserResponse | null>(null);
   const [editForm, setEditForm] = useState<UserUpdatePayload>({
     username: '',
     firstName: '',
@@ -118,6 +120,7 @@ export const UsersPage: React.FC = () => {
     avatar: '',
     newPassword: '',
   });
+  const [editInitialSnapshot, setEditInitialSnapshot] = useState('');
   const [avatarPreview, setAvatarPreview] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -142,6 +145,80 @@ export const UsersPage: React.FC = () => {
     loadUsers();
   }, [loadUsers]);
 
+  const filteredUsers = useMemo(() => {
+    const query = searchQuery.trim().toLocaleLowerCase();
+    const list = users.filter((u) => {
+      const matchesSearch =
+        !query ||
+        u.fullName.toLocaleLowerCase().includes(query) ||
+        u.username.toLocaleLowerCase().includes(query) ||
+        u.email.toLocaleLowerCase().includes(query) ||
+        (u.department ?? '').toLocaleLowerCase().includes(query);
+      const matchesRole = roleFilter === 'ALL' || (u.roles ?? []).includes(roleFilter);
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'ACTIVE' ? u.active : !u.active);
+      return matchesSearch && matchesRole && matchesStatus;
+    });
+
+    if (!sort) return list;
+    const factor = sort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sort.key === 'active') {
+        return ((a.active ? 1 : 0) - (b.active ? 1 : 0)) * factor;
+      }
+      const getText = (u: UserResponse) => {
+        if (sort.key === 'fullName') return u.fullName;
+        if (sort.key === 'email') return u.email;
+        if (sort.key === 'department') return u.department ?? '';
+        if (sort.key === 'role') return (u.roles ?? []).join(', ');
+        return '';
+      };
+      return getText(a).localeCompare(getText(b), 'es', { sensitivity: 'base' }) * factor;
+    });
+  }, [users, searchQuery, roleFilter, statusFilter, sort]);
+
+  const pagedUsers = useMemo(
+    () => filteredUsers.slice((page - 1) * pageSize, page * pageSize),
+    [filteredUsers, page, pageSize]
+  );
+
+  const activeFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (searchQuery.trim()) {
+      chips.push({
+        key: 'search',
+        label: 'Búsqueda',
+        value: searchQuery.trim(),
+        onRemove: () => { setSearchQuery(''); setPage(1); },
+      });
+    }
+    if (roleFilter !== 'ALL') {
+      chips.push({
+        key: 'role',
+        label: 'Rol',
+        value: roleLabel(roleFilter),
+        onRemove: () => { setRoleFilter('ALL'); setPage(1); },
+      });
+    }
+    if (statusFilter !== 'ALL') {
+      chips.push({
+        key: 'status',
+        label: 'Estado',
+        value: statusFilter === 'ACTIVE' ? 'Activos' : 'Inactivos',
+        onRemove: () => { setStatusFilter('ALL'); setPage(1); },
+      });
+    }
+    return chips;
+  }, [searchQuery, roleFilter, statusFilter]);
+
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setRoleFilter('ALL');
+    setStatusFilter('ALL');
+    setPage(1);
+  };
+
   const handleToggleStatus = async (user: UserResponse) => {
     if (user.active) {
       const ok = await confirm({
@@ -152,12 +229,54 @@ export const UsersPage: React.FC = () => {
       });
       if (!ok) return;
     }
+    const previousActive = user.active;
+    const nextActive = !previousActive;
+    setBusyUserId(user.id);
     try {
-      await userService.toggleStatus(user.id, !user.active);
-      toast.success(user.active ? 'Usuario deshabilitado.' : 'Usuario habilitado.');
+      await userService.toggleStatus(user.id, nextActive);
+      toast.success(nextActive ? 'Usuario habilitado.' : 'Usuario deshabilitado.', {
+        action: {
+          label: 'Deshacer',
+          onClick: async () => {
+            await userService.toggleStatus(user.id, previousActive);
+            toast.info(`Estado restaurado para ${user.fullName}.`);
+            await loadUsers();
+          },
+        },
+      });
       await loadUsers();
     } catch (err: unknown) {
       toast.error('Error al actualizar estado del usuario: ' + (err instanceof Error ? err.message : ''));
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleBulkToggle = async (targetActive: boolean) => {
+    const targets = users.filter((u) => selectedIds.has(u.id) && u.active !== targetActive);
+    if (targets.length === 0) {
+      toast.info(targetActive ? 'Los usuarios seleccionados ya están activos.' : 'Los usuarios seleccionados ya están inactivos.');
+      return;
+    }
+    if (!targetActive) {
+      const ok = await confirm({
+        title: 'Deshabilitar usuarios seleccionados',
+        message: `¿Deshabilitar ${targets.length} cuenta(s) seleccionada(s)?`,
+        confirmLabel: 'Deshabilitar',
+        variant: 'danger',
+      });
+      if (!ok) return;
+    }
+    setBulkBusy(true);
+    try {
+      await Promise.all(targets.map((u) => userService.toggleStatus(u.id, targetActive)));
+      toast.success(`${targets.length} cuenta(s) ${targetActive ? 'habilitada(s)' : 'deshabilitada(s)'}.`);
+      setSelectedIds(new Set());
+      await loadUsers();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'No se pudo actualizar el lote seleccionado'));
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -226,8 +345,7 @@ export const UsersPage: React.FC = () => {
   };
 
   const openEdit = (user: UserResponse) => {
-    setEditingUser(user);
-    setEditForm({
+    const initial: UserUpdatePayload = {
       username: user.username,
       firstName: user.firstName,
       lastName: user.lastName,
@@ -237,7 +355,10 @@ export const UsersPage: React.FC = () => {
       roles: user.roles ?? [],
       avatar: user.avatar ?? '',
       newPassword: '',
-    });
+    };
+    setEditingUser(user);
+    setEditForm(initial);
+    setEditInitialSnapshot(JSON.stringify(initial));
     setAvatarPreview(user.avatar ?? '');
     setEditError(null);
     setEditOpen(true);
@@ -357,17 +478,62 @@ export const UsersPage: React.FC = () => {
           }
         />
 
-        {loading ? (
+        <Toolbar>
+          <div className="search-box">
+            <Search size={16} color="var(--text-muted)" />
+            <input
+              type="search"
+              placeholder="Buscar por nombre, @usuario, correo o área..."
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <Select
+            className="field-select"
+            aria-label="Filtrar por rol"
+            value={roleFilter}
+            onChange={(event) => {
+              setRoleFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="ALL">Todos los roles</option>
+            <option value="ROLE_UNIVERSIDAD">Universidad</option>
+            <option value="ROLE_DOCENTE">Docente</option>
+            <option value="ROLE_ESTUDIANTE">Estudiante</option>
+          </Select>
+
+          <Select
+            className="field-select"
+            aria-label="Filtrar por estado"
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE');
+              setPage(1);
+            }}
+          >
+            <option value="ALL">Todos los estados</option>
+            <option value="ACTIVE">Activos</option>
+            <option value="INACTIVE">Inactivos</option>
+          </Select>
+        </Toolbar>
+
+        {loading && viewMode === 'cards' ? (
           <LoadingSpinner message="Consultando usuarios..." />
         ) : error ? (
-          <div style={{ padding: '16px', backgroundColor: 'var(--status-down-bg)', borderRadius: 'var(--radius-md)', color: 'var(--status-down)' }}>
-            {error}
+          <div className="form-error-banner" role="alert">
+            <AlertCircle size={16} aria-hidden="true" />
+            <span>{error}</span>
           </div>
         ) : (
           <>
             {viewMode === 'cards' ? (
               <div className="stagger user-grid">
-                {users.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((u) => {
+                {pagedUsers.map((u) => {
                   const presence = presenceOf(u);
                   return (
                     <Card
@@ -459,6 +625,8 @@ export const UsersPage: React.FC = () => {
                             size="sm"
                             className={u.active ? 'user-card__toggle user-card__toggle--danger' : 'user-card__toggle'}
                             leftIcon={<Power size={14} />}
+                            disabled={busyUserId === u.id}
+                            isLoading={busyUserId === u.id}
                             onClick={() => handleToggleStatus(u)}
                           >
                             {u.active ? 'Deshabilitar' : 'Habilitar'}
@@ -468,97 +636,182 @@ export const UsersPage: React.FC = () => {
                     </Card>
                   );
                 })}
+                {filteredUsers.length === 0 && (
+                  <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-base)' }}>
+                    No se encontraron usuarios con los filtros aplicados.
+                  </p>
+                )}
               </div>
             ) : (
               <Card>
-                <p className="table-scroll-hint">Desliza para ver más columnas →</p>
-                <div className="data-table-wrap">
-                  <table className="data-table data-table--stack table--users">
-                    <colgroup>
-                      <col style={{ width: '28%' }} />
-                      <col style={{ width: '24%' }} />
-                      <col style={{ width: '19%' }} />
-                      <col style={{ width: '10%' }} />
-                      <col style={{ width: '9%' }} />
-                      <col style={{ width: '10%' }} />
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th>Usuario</th>
-                        <th>Correo</th>
-                        <th>Departamento</th>
-                        <th>Rol</th>
-                        <th>Estado</th>
-                        <th style={{ textAlign: 'center' }}>Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {users.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((u) => (
-                        <tr key={u.id}>
-                          <td className="cell-strong">
-                            <div className="table-person">
-                              <span className="table-avatar" aria-hidden="true">
-                                {u.avatar
-                                  ? <img src={u.avatar} alt="" />
-                                  : (u.firstName?.[0] ?? u.username?.[0] ?? '')}
-                              </span>
-                              <div className="table-person__copy">
-                                <span title={u.fullName}>{u.fullName}</span>
-                                <small className="cell-mono">@{u.username}</small>
-                              </div>
-                            </div>
-                          </td>
-                          <td>{u.email}</td>
-                          <td>{u.department || 'General'}</td>
-                          <td>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                              {u.roles?.map((r) => (
-                                <Badge key={r} variant="role" size="sm">
-                                  {roleLabel(r)}
-                                </Badge>
-                              ))}
-                            </div>
-                          </td>
-                          <td>
-                            <Badge variant={u.active ? 'success' : 'danger'} size="sm" dot>
-                              {u.active ? 'Activo' : 'Inactivo'}
+                <DataTable<UserResponse>
+                  rows={pagedUsers}
+                  rowKey={(u) => u.id}
+                  tableClassName="table--users"
+                  loading={loading}
+                  sort={sort}
+                  onSortChange={setSort}
+                  selectable
+                  selectedKeys={selectedIds}
+                  onToggleRow={(key) => {
+                    setSelectedIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(key)) next.delete(key);
+                      else next.add(key);
+                      return next;
+                    });
+                  }}
+                  onToggleAll={(checked) => {
+                    setSelectedIds((prev) => {
+                      const next = new Set(prev);
+                      pagedUsers.forEach((u) => {
+                        if (checked) next.add(u.id);
+                        else next.delete(u.id);
+                      });
+                      return next;
+                    });
+                  }}
+                  onClearSelection={() => setSelectedIds(new Set())}
+                  bulkActions={
+                    <>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={bulkBusy}
+                        isLoading={bulkBusy}
+                        onClick={() => handleBulkToggle(true)}
+                      >
+                        Habilitar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={bulkBusy}
+                        onClick={() => handleBulkToggle(false)}
+                      >
+                        Deshabilitar
+                      </Button>
+                    </>
+                  }
+                  activeFilters={activeFilterChips}
+                  onClearAllFilters={clearAllFilters}
+                  onRowClick={(u) => openEdit(u)}
+                  emptyIcon={<Users size={22} />}
+                  emptyTitle={users.length === 0 ? 'Sin usuarios registrados' : 'Sin coincidencias'}
+                  emptyDescription={
+                    users.length === 0
+                      ? 'Crea la primera cuenta institucional desde Nuevo Usuario.'
+                      : 'Prueba limpiando o ajustando los filtros activos.'
+                  }
+                  emptyAction={
+                    activeFilterChips.length > 0 ? (
+                      <Button size="sm" variant="ghost" onClick={clearAllFilters}>
+                        Limpiar filtros
+                      </Button>
+                    ) : undefined
+                  }
+                  columns={[
+                    {
+                      key: 'fullName',
+                      label: 'Usuario',
+                      width: '27%',
+                      sortable: true,
+                      cellClassName: 'cell-strong',
+                      render: (u) => (
+                        <div className="table-person">
+                          <span className="table-avatar" aria-hidden="true">
+                            {u.avatar
+                              ? <img src={u.avatar} alt="" />
+                              : (u.firstName?.[0] ?? u.username?.[0] ?? '')}
+                          </span>
+                          <div className="table-person__copy">
+                            <span title={u.fullName}>{u.fullName}</span>
+                            <small className="cell-mono">@{u.username}</small>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'email',
+                      label: 'Correo',
+                      width: '23%',
+                      sortable: true,
+                      render: (u) => u.email,
+                    },
+                    {
+                      key: 'department',
+                      label: 'Departamento',
+                      width: '18%',
+                      sortable: true,
+                      render: (u) => u.department || 'General',
+                    },
+                    {
+                      key: 'role',
+                      label: 'Rol',
+                      width: '12%',
+                      sortable: true,
+                      render: (u) => (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                          {u.roles?.map((r) => (
+                            <Badge key={r} variant="role" size="sm">
+                              {roleLabel(r)}
                             </Badge>
-                          </td>
-                          <td>
-                            <div className="action-group">
-                              <button
-                                type="button"
-                                className="action-btn primary"
-                                title="Editar"
-                                aria-label={`Editar ${u.fullName}`}
-                                onClick={() => openEdit(u)}
-                              >
-                                <Pencil size={15} />
-                              </button>
-                              <button
-                                type="button"
-                                className="action-btn warn"
-                                title={u.active ? 'Deshabilitar' : 'Habilitar'}
-                                aria-label={`${u.active ? 'Deshabilitar' : 'Habilitar'} ${u.fullName}`}
-                                onClick={() => handleToggleStatus(u)}
-                              >
-                                <Power size={15} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {users.length === 0 && (
-                        <tr>
-                          <td colSpan={6} style={{ color: 'var(--text-muted)' }}>No hay usuarios registrados.</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                          ))}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'active',
+                      label: 'Estado',
+                      width: '10%',
+                      sortable: true,
+                      render: (u) => (
+                        <Badge variant={u.active ? 'success' : 'danger'} size="sm" dot>
+                          {u.active ? 'Activo' : 'Inactivo'}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      key: 'actions',
+                      label: 'Acciones',
+                      width: '10%',
+                      align: 'center',
+                      render: (u) => (
+                        <div className="action-group">
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            title="Editar"
+                            aria-label={`Editar ${u.fullName}`}
+                            onClick={() => openEdit(u)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="action-btn warn"
+                            title={u.active ? 'Deshabilitar' : 'Habilitar'}
+                            aria-label={`${u.active ? 'Deshabilitar' : 'Habilitar'} ${u.fullName}`}
+                            disabled={busyUserId === u.id}
+                            onClick={() => handleToggleStatus(u)}
+                          >
+                            <Power size={15} />
+                          </button>
+                        </div>
+                      ),
+                    },
+                  ] as DataTableColumn<UserResponse>[]}
+                />
               </Card>
             )}
-            <Pagination page={page} pageSize={PAGE_SIZE} total={users.length} onChange={setPage} itemLabel="usuarios" />
+            <Pagination
+              page={page}
+              pageSize={pageSize}
+              total={filteredUsers.length}
+              onChange={setPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="usuarios"
+            />
           </>
         )}
       </section>
@@ -570,15 +823,23 @@ export const UsersPage: React.FC = () => {
           subtitle="Cree una cuenta institucional y asigne su rol."
           icon={<UserPlus size={20} />}
           maxWidth="640px"
+          isDirty={Boolean(
+            formData.firstName.trim() ||
+            formData.lastName.trim() ||
+            formData.username.trim() ||
+            formData.email.trim() ||
+            formData.password
+          )}
           onClose={() => setShowModal(false)}
         >
             {formError && (
-              <div style={{ padding: '10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--status-down-bg)', color: 'var(--status-down)', fontSize: 'var(--text-sm)', marginBottom: '14px' }}>
-                {formError}
+              <div className="form-error-banner" role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{formError}</span>
               </div>
             )}
             {formSuccess && (
-              <div style={{ padding: '10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--status-up-bg)', color: 'var(--status-up)', fontSize: 'var(--text-sm)', marginBottom: '14px' }}>
+              <div style={{ padding: '10px 12px', borderRadius: '10px', backgroundColor: 'var(--status-up-bg)', color: 'var(--status-up-text)', fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: '14px' }}>
                 {formSuccess}
               </div>
             )}
@@ -621,43 +882,44 @@ export const UsersPage: React.FC = () => {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px' }}>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="create-user-first-name">Nombre</label>
+                <FormField label="Nombre" htmlFor="create-user-first-name" icon={<UserRound size={13} />} required valid={formData.firstName.trim().length >= 2}>
                   <input id="create-user-first-name" style={inputStyle} required value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} />
-                </div>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="create-user-last-name">Apellido</label>
+                </FormField>
+                <FormField label="Apellido" htmlFor="create-user-last-name" icon={<UserRound size={13} />} required valid={formData.lastName.trim().length >= 2}>
                   <input id="create-user-last-name" style={inputStyle} required value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} />
-                </div>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="create-user-department">Departamento / Facultad</label>
+                </FormField>
+                <FormField label="Departamento / Facultad" htmlFor="create-user-department" icon={<Building2 size={13} />} optional>
                   <input id="create-user-department" style={inputStyle} placeholder="ej. Facultad de Ciencias" value={formData.department} onChange={(e) => setFormData({ ...formData, department: e.target.value })} />
-                </div>
+                </FormField>
               </div>
 
               <div className="form-section">Acceso y seguridad</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px' }}>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="create-user-username">Nombre de usuario</label>
+                <FormField label="Nombre de usuario" htmlFor="create-user-username" icon={<UserRound size={13} />} required valid={formData.username.trim().length >= 3}>
                   <input id="create-user-username" style={inputStyle} required placeholder="ej. maria.gonzalez" value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })} />
-                </div>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="create-user-email">Correo institucional</label>
+                </FormField>
+                <FormField label="Correo institucional" htmlFor="create-user-email" icon={<Mail size={13} />} required valid={EMAIL_PATTERN.test(formData.email.trim())}>
                   <input id="create-user-email" style={inputStyle} type="email" required placeholder="ej. maria.gonzalez@gestoracad.edu" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
-                </div>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="create-user-password">Contraseña (mínimo 8 caracteres)</label>
-                  <input id="create-user-password" style={inputStyle} type="password" required minLength={8} maxLength={PASSWORD_MAX_LENGTH} placeholder="••••••••" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} />
-                  <PasswordRules value={formData.password} />
-                </div>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="create-user-role">Rol institucional</label>
+                </FormField>
+                <FormField label="Contraseña" htmlFor="create-user-password" icon={<ShieldCheck size={13} />} required valid={isPasswordSecure(formData.password)}>
+                  <PasswordInput
+                    id="create-user-password"
+                    required
+                    minLength={8}
+                    maxLength={PASSWORD_MAX_LENGTH}
+                    placeholder="Mínimo 8 caracteres"
+                    value={formData.password}
+                    showRules
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="Rol institucional" htmlFor="create-user-role" icon={<ShieldCheck size={13} />} required>
                   <Select id="create-user-role" style={inputStyle} value={formData.roles[0]} onChange={(e) => setFormData({ ...formData, roles: [e.target.value] })}>
                     <option value="ROLE_UNIVERSIDAD">UNIVERSIDAD (Administración Central)</option>
                     <option value="ROLE_DOCENTE">DOCENTE (Cuerpo Académico)</option>
                     <option value="ROLE_ESTUDIANTE">ESTUDIANTE (Comunidad Universitaria)</option>
                   </Select>
-                </div>
+                </FormField>
               </div>
               <div className="modal-form-footer">
                 <Button type="button" variant="secondary" onClick={() => setShowModal(false)}>
@@ -677,10 +939,14 @@ export const UsersPage: React.FC = () => {
           subtitle="Actualice los datos, el rol, la foto y opcionalmente la contraseña."
           icon={<Pencil size={20} />}
           maxWidth="560px"
+          isDirty={editInitialSnapshot !== '' && JSON.stringify(editForm) !== editInitialSnapshot}
           onClose={() => setEditOpen(false)}
         >
             {editError && (
-              <div style={{ padding: '10px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--status-down-bg)', color: 'var(--status-down)', fontSize: 'var(--text-sm)', marginBottom: '14px' }}>{editError}</div>
+              <div className="form-error-banner" role="alert">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>{editError}</span>
+              </div>
             )}
 
             <form onSubmit={handleSaveEdit} className="modal-form">
@@ -720,52 +986,51 @@ export const UsersPage: React.FC = () => {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '12px' }}>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="edit-user-first-name">Nombre</label>
+                <FormField label="Nombre" htmlFor="edit-user-first-name" icon={<UserRound size={13} />} required valid={editForm.firstName.trim().length >= 2}>
                   <input id="edit-user-first-name" style={inputStyle} required value={editForm.firstName} onChange={(e) => setEditForm((f) => ({ ...f, firstName: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="edit-user-last-name">Apellido</label>
+                </FormField>
+                <FormField label="Apellido" htmlFor="edit-user-last-name" icon={<UserRound size={13} />} required valid={editForm.lastName.trim().length >= 2}>
                   <input id="edit-user-last-name" style={inputStyle} required value={editForm.lastName} onChange={(e) => setEditForm((f) => ({ ...f, lastName: e.target.value }))} />
-                </div>
+                </FormField>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: '12px' }}>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="edit-user-phone">Teléfono</label>
+                <FormField label="Teléfono" htmlFor="edit-user-phone" icon={<Phone size={13} />} optional>
                   <input id="edit-user-phone" style={inputStyle} value={editForm.phone ?? ''} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="field-label" style={labelStyle} htmlFor="edit-user-department">Departamento / Facultad</label>
+                </FormField>
+                <FormField label="Departamento / Facultad" htmlFor="edit-user-department" icon={<Building2 size={13} />} optional>
                   <input id="edit-user-department" style={inputStyle} value={editForm.department ?? ''} onChange={(e) => setEditForm((f) => ({ ...f, department: e.target.value }))} />
-                </div>
+                </FormField>
               </div>
 
               <div className="form-section">Acceso y seguridad</div>
-              <div>
-                <label className="field-label" style={labelStyle} htmlFor="edit-user-username">Nombre de usuario</label>
+              <FormField label="Nombre de usuario" htmlFor="edit-user-username" icon={<UserRound size={13} />} required valid={editForm.username.trim().length >= 3}>
                 <input id="edit-user-username" style={inputStyle} required value={editForm.username} onChange={(e) => setEditForm((f) => ({ ...f, username: e.target.value }))} />
-              </div>
+              </FormField>
 
-              <div>
-                <label className="field-label" style={labelStyle} htmlFor="edit-user-email">Correo institucional</label>
+              <FormField label="Correo institucional" htmlFor="edit-user-email" icon={<Mail size={13} />} required valid={EMAIL_PATTERN.test(editForm.email.trim())}>
                 <input id="edit-user-email" style={inputStyle} type="email" required value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} />
-              </div>
+              </FormField>
 
-              <div>
-                <label className="field-label" style={labelStyle} htmlFor="edit-user-role">Rol institucional</label>
+              <FormField label="Rol institucional" htmlFor="edit-user-role" icon={<ShieldCheck size={13} />} required>
                 <Select id="edit-user-role" style={inputStyle} value={editForm.roles[0]} onChange={(e) => setEditForm((f) => ({ ...f, roles: [e.target.value] }))}>
                   <option value="ROLE_UNIVERSIDAD">UNIVERSIDAD (Administración Central)</option>
                   <option value="ROLE_DOCENTE">DOCENTE (Cuerpo Académico)</option>
                   <option value="ROLE_ESTUDIANTE">ESTUDIANTE (Comunidad Universitaria)</option>
                 </Select>
-              </div>
+              </FormField>
 
-              <div>
-                <label className="field-label" style={labelStyle} htmlFor="edit-user-new-password">Nueva contraseña (opcional)</label>
-                <input id="edit-user-new-password" style={inputStyle} type="password" minLength={8} maxLength={PASSWORD_MAX_LENGTH} placeholder="Dejar vacío para no cambiar" value={editForm.newPassword ?? ''} onChange={(e) => setEditForm((f) => ({ ...f, newPassword: e.target.value }))} />
-                {editForm.newPassword ? <PasswordRules value={editForm.newPassword} /> : null}
-              </div>
+              <FormField label="Nueva contraseña" htmlFor="edit-user-new-password" icon={<ShieldCheck size={13} />} optional valid={Boolean(editForm.newPassword && isPasswordSecure(editForm.newPassword))}>
+                <PasswordInput
+                  id="edit-user-new-password"
+                  minLength={8}
+                  maxLength={PASSWORD_MAX_LENGTH}
+                  placeholder="Dejar vacío para no cambiar"
+                  value={editForm.newPassword ?? ''}
+                  showRules={Boolean(editForm.newPassword)}
+                  onChange={(e) => setEditForm((f) => ({ ...f, newPassword: e.target.value }))}
+                />
+              </FormField>
 
               <div className="modal-form-footer">
                 <Button type="button" variant="secondary" onClick={() => setEditOpen(false)}>Cancelar</Button>

@@ -1,17 +1,25 @@
 /**
  * Almacenamiento unificado de la sesión en el navegador.
  *
- * Si el usuario marca "Mantener sesión activa" los tokens se guardan en
- * `localStorage` (persisten al cerrar el navegador). En caso contrario se usa
+ * Si el usuario marca "Mantener sesión activa" los datos de sesión se guardan
+ * en `localStorage` (persisten al cerrar el navegador). En caso contrario se usa
  * `sessionStorage`, de modo que la sesión desaparece al cerrar la pestaña.
+ *
+ * El token de refresco ya no se persiste: el backend lo entrega en una cookie
+ * HttpOnly (`gestoracad_refresh`), fuera del alcance de JavaScript.
  *
  * @author Equipo de Desarrollo Gestor Académico
  */
 
 const ACCESS_TOKEN_KEY = 'gestoracad_token';
-const REFRESH_TOKEN_KEY = 'gestoracad_refresh_token';
 const USER_KEY = 'gestoracad_user';
 const REMEMBER_KEY = 'gestoracad_remember';
+
+/**
+ * Clave heredada de versiones anteriores que sí persistían el refresh token.
+ * Solo se usa para purgarla de los navegadores que aún la conserven.
+ */
+const LEGACY_REFRESH_TOKEN_KEY = 'gestoracad_refresh_token';
 
 const almacenes = (): Storage[] => [localStorage, sessionStorage];
 
@@ -43,19 +51,18 @@ export const tokenStorage = {
     return leerDeAmbos(ACCESS_TOKEN_KEY);
   },
 
-  getRefreshToken(): string | null {
-    return leerDeAmbos(REFRESH_TOKEN_KEY);
-  },
-
-  /** Guarda el par de tokens (acceso + refresco) en el almacén elegido. */
-  saveTokens(accessToken: string, refreshToken: string | undefined, persistente: boolean): void {
+  /**
+   * Guarda el token de acceso en el almacén elegido.
+   *
+   * El segundo parámetro se mantiene por compatibilidad con las llamadas
+   * existentes, pero se ignora: el refresh token vive en una cookie HttpOnly y
+   * nunca debe guardarse en el almacenamiento del navegador.
+   */
+  saveTokens(accessToken: string, _refreshToken: string | undefined, persistente: boolean): void {
     const almacen = almacenPara(persistente);
     eliminarDeAmbos(ACCESS_TOKEN_KEY);
-    eliminarDeAmbos(REFRESH_TOKEN_KEY);
+    eliminarDeAmbos(LEGACY_REFRESH_TOKEN_KEY);
     almacen.setItem(ACCESS_TOKEN_KEY, accessToken);
-    if (refreshToken) {
-      almacen.setItem(REFRESH_TOKEN_KEY, refreshToken);
-    }
     almacen.setItem(REMEMBER_KEY, String(persistente));
   },
 
@@ -81,15 +88,15 @@ export const tokenStorage = {
   /** Elimina todos los datos de sesión de ambos almacenes. */
   clear(): void {
     eliminarDeAmbos(ACCESS_TOKEN_KEY);
-    eliminarDeAmbos(REFRESH_TOKEN_KEY);
     eliminarDeAmbos(USER_KEY);
     eliminarDeAmbos(REMEMBER_KEY);
+    // Purga cualquier refresh token que haya quedado de versiones anteriores.
+    eliminarDeAmbos(LEGACY_REFRESH_TOKEN_KEY);
   },
 };
 
 export const CLAVES_SESION = {
   accessToken: ACCESS_TOKEN_KEY,
-  refreshToken: REFRESH_TOKEN_KEY,
   user: USER_KEY,
   remember: REMEMBER_KEY,
 } as const;

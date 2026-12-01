@@ -10,8 +10,10 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { PageHeader } from '../components/ui/PageHeader';
 import { DatePicker } from '../components/ui/DatePicker';
 import { SectionHeader } from '../components/ui/SectionHeader';
-import { EmptyState } from '../components/ui/EmptyState';
 import { FormSummary } from '../components/ui/FormSummary';
+import { DataTable } from '../components/ui/DataTable';
+import type { ActiveFilterChip, DataTableColumn, DataTableSort } from '../components/ui/DataTable';
+import { Toolbar } from '../components/ui/Toolbar';
 
 import { useAuth } from '../contexts/AuthContext';
 
@@ -66,6 +68,8 @@ import {
   Plus,
 
   RefreshCw,
+
+  Search,
 
   Trash2,
 
@@ -211,9 +215,23 @@ export const AcademicPage: React.FC = () => {
 
   const [periodForm, setPeriodForm] = useState<AcademicPeriodDto>(emptyPeriod());
 
+  const [periodInitialSnapshot, setPeriodInitialSnapshot] = useState('');
+
   const [courseModal, setCourseModal] = useState(false);
 
   const [courseForm, setCourseForm] = useState<CourseDto>(emptyCourse());
+
+  const [courseInitialSnapshot, setCourseInitialSnapshot] = useState('');
+
+  const [periodSearch, setPeriodSearch] = useState('');
+
+  const [periodSort, setPeriodSort] = useState<DataTableSort | null>(null);
+
+  const [courseSearch, setCourseSearch] = useState('');
+
+  const [courseTypeFilter, setCourseTypeFilter] = useState('ALL');
+
+  const [courseSort, setCourseSort] = useState<DataTableSort | null>(null);
 
   const [prereqCourse, setPrereqCourse] = useState<CourseDto | null>(null);
 
@@ -317,11 +335,93 @@ export const AcademicPage: React.FC = () => {
 
 
 
+  const filteredPeriods = useMemo(() => {
+    const query = periodSearch.trim().toLocaleLowerCase();
+    const list = periods.filter((period) => (
+      !query
+      || period.code.toLocaleLowerCase().includes(query)
+      || period.name.toLocaleLowerCase().includes(query)
+    ));
+    if (!periodSort) return list;
+    const factor = periodSort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (periodSort.key === 'active') {
+        const rank = (p: AcademicPeriodDto) => (p.current && p.active !== false ? 2 : p.active === false ? 0 : 1);
+        return (rank(a) - rank(b)) * factor;
+      }
+      const getText = (p: AcademicPeriodDto) => {
+        if (periodSort.key === 'code') return p.code;
+        if (periodSort.key === 'name') return p.name;
+        if (periodSort.key === 'startDate') return p.startDate;
+        if (periodSort.key === 'enrollmentStart') return p.enrollmentStart ?? '';
+        return '';
+      };
+      return getText(a).localeCompare(getText(b), 'es', { sensitivity: 'base' }) * factor;
+    });
+  }, [periods, periodSearch, periodSort]);
+
+  const filteredCourses = useMemo(() => {
+    const query = courseSearch.trim().toLocaleLowerCase();
+    const list = courses.filter((course) => {
+      const matchesQuery =
+        !query
+        || course.code.toLocaleLowerCase().includes(query)
+        || course.name.toLocaleLowerCase().includes(query);
+      const matchesType = courseTypeFilter === 'ALL' || course.type === courseTypeFilter;
+      return matchesQuery && matchesType;
+    });
+    if (!courseSort) return list;
+    const factor = courseSort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (courseSort.key === 'credits') return (a.credits - b.credits) * factor;
+      if (courseSort.key === 'totalHours') {
+        const totalA = a.totalHours ?? a.theoryHours + a.practiceHours;
+        const totalB = b.totalHours ?? b.theoryHours + b.practiceHours;
+        return (totalA - totalB) * factor;
+      }
+      if (courseSort.key === 'active') {
+        return (((a.active !== false) ? 1 : 0) - ((b.active !== false) ? 1 : 0)) * factor;
+      }
+      const getText = (c: CourseDto) => {
+        if (courseSort.key === 'code') return c.code;
+        if (courseSort.key === 'name') return c.name;
+        if (courseSort.key === 'type') return COURSE_TYPES.find((t) => t.value === c.type)?.label ?? c.type;
+        return '';
+      };
+      return getText(a).localeCompare(getText(b), 'es', { sensitivity: 'base' }) * factor;
+    });
+  }, [courses, courseSearch, courseTypeFilter, courseSort]);
+
+  const periodFilterChips = useMemo<ActiveFilterChip[]>(() => (
+    periodSearch.trim()
+      ? [{ key: 'search', label: 'Búsqueda', value: periodSearch.trim(), onRemove: () => setPeriodSearch('') }]
+      : []
+  ), [periodSearch]);
+
+  const courseFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (courseSearch.trim()) {
+      chips.push({ key: 'search', label: 'Búsqueda', value: courseSearch.trim(), onRemove: () => setCourseSearch('') });
+    }
+    if (courseTypeFilter !== 'ALL') {
+      chips.push({
+        key: 'type',
+        label: 'Tipo',
+        value: COURSE_TYPES.find((t) => t.value === courseTypeFilter)?.label ?? courseTypeFilter,
+        onRemove: () => setCourseTypeFilter('ALL'),
+      });
+    }
+    return chips;
+  }, [courseSearch, courseTypeFilter]);
+
   const openPeriodModal = (period?: AcademicPeriodDto) => {
 
     setFormError(null);
 
-    setPeriodForm(period ? { ...period } : emptyPeriod());
+    const initial = period ? { ...period } : emptyPeriod();
+
+    setPeriodForm(initial);
+    setPeriodInitialSnapshot(JSON.stringify(initial));
 
     setPeriodModal(true);
 
@@ -333,7 +433,10 @@ export const AcademicPage: React.FC = () => {
 
     setFormError(null);
 
-    setCourseForm(course ? { ...course } : emptyCourse());
+    const initial = course ? { ...course } : emptyCourse();
+
+    setCourseForm(initial);
+    setCourseInitialSnapshot(JSON.stringify(initial));
 
     setCourseModal(true);
 
@@ -641,192 +744,153 @@ export const AcademicPage: React.FC = () => {
                 }
               />
 
-              <div className="data-table-wrap">
+              <Toolbar>
+                <div className="search-box">
+                  <Search size={16} color="var(--text-muted)" />
+                  <input
+                    type="search"
+                    placeholder="Buscar periodo por código o nombre..."
+                    value={periodSearch}
+                    onChange={(event) => setPeriodSearch(event.target.value)}
+                  />
+                </div>
+              </Toolbar>
 
-                <table className="data-table data-table--stack table--periods">
-                  <colgroup>
-                    <col style={{ width: '11%' }} />
-                    <col style={{ width: '26%' }} />
-                    <col style={{ width: '20%' }} />
-                    <col style={{ width: '20%' }} />
-                    <col style={{ width: '11%' }} />
-                    <col style={{ width: '12%' }} />
-                  </colgroup>
-
-                  <thead>
-
-                    <tr>
-
-                      <th>Código</th>
-
-                      <th>Nombre</th>
-
-                      <th>Clases</th>
-
-                      <th>Matrícula</th>
-
-                      <th>Estado</th>
-
-                      <th style={{ textAlign: 'center' }}>Acciones</th>
-
-                    </tr>
-
-                  </thead>
-
-                  <tbody>
-
-                    {periods.map((period) => (
-
-                      <tr key={period.id} className={period.current ? 'is-current' : ''}>
-
-                        <td className="cell-strong cell-mono table-code">{period.code}</td>
-
-                        <td>{period.name}</td>
-
-                        <td>
-                          <span
-                            className="date-range"
-                            title={`${formatDate(period.startDate)} → ${formatDate(period.endDate)}`}
+              <DataTable<AcademicPeriodDto>
+                rows={filteredPeriods}
+                rowKey={(period) => period.id ?? period.code}
+                tableClassName="table--periods"
+                sort={periodSort}
+                onSortChange={setPeriodSort}
+                activeFilters={periodFilterChips}
+                onClearAllFilters={() => setPeriodSearch('')}
+                onRowClick={canEditPeriod ? (period) => openPeriodModal(period) : undefined}
+                emptyIcon={<CalendarDays size={22} />}
+                emptyTitle={periods.length === 0 ? 'Sin periodos registrados' : 'Sin coincidencias'}
+                emptyDescription={
+                  periods.length === 0
+                    ? 'Crea el primer periodo para habilitar la programación académica y la matrícula.'
+                    : 'Ajusta o limpia la búsqueda para ver otros periodos.'
+                }
+                emptyAction={
+                  periodFilterChips.length > 0 ? (
+                    <Button size="sm" variant="ghost" onClick={() => setPeriodSearch('')}>
+                      Limpiar filtros
+                    </Button>
+                  ) : undefined
+                }
+                columns={[
+                  {
+                    key: 'code',
+                    label: 'Código',
+                    width: '12%',
+                    sortable: true,
+                    cellClassName: 'cell-strong cell-mono table-code',
+                    render: (period) => period.code,
+                  },
+                  {
+                    key: 'name',
+                    label: 'Nombre',
+                    width: '25%',
+                    sortable: true,
+                    render: (period) => period.name,
+                  },
+                  {
+                    key: 'startDate',
+                    label: 'Clases',
+                    width: '20%',
+                    sortable: true,
+                    render: (period) => (
+                      <span
+                        className="date-range"
+                        title={`${formatDate(period.startDate)} → ${formatDate(period.endDate)}`}
+                      >
+                        <span>{formatDateRange(period.startDate)}</span>
+                        <ArrowRight size={12} aria-hidden="true" />
+                        <span>{formatDateRange(period.endDate)}</span>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'enrollmentStart',
+                    label: 'Matrícula',
+                    width: '20%',
+                    sortable: true,
+                    render: (period) => (
+                      period.enrollmentStart || period.enrollmentEnd ? (
+                        <span
+                          className="date-range"
+                          title={`${formatDate(period.enrollmentStart)} → ${formatDate(period.enrollmentEnd)}`}
+                        >
+                          <span>{formatDateRange(period.enrollmentStart)}</span>
+                          <ArrowRight size={12} aria-hidden="true" />
+                          <span>{formatDateRange(period.enrollmentEnd)}</span>
+                        </span>
+                      ) : (
+                        <span className="cell-muted">—</span>
+                      )
+                    ),
+                  },
+                  {
+                    key: 'active',
+                    label: 'Estado',
+                    width: '11%',
+                    sortable: true,
+                    render: (period) => (
+                      period.current && period.active !== false ? (
+                        <Badge variant="success" size="sm" dot>Vigente</Badge>
+                      ) : period.active === false ? (
+                        <Badge variant="danger" size="sm" dot>Inactivo</Badge>
+                      ) : (
+                        <Badge variant="outline" size="sm">Disponible</Badge>
+                      )
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    label: 'Acciones',
+                    width: '12%',
+                    align: 'center',
+                    render: (period) => (
+                      <div className="action-group" style={{ justifyContent: 'center' }}>
+                        {canEditPeriod && period.active !== false && !period.current && (
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            title="Activar periodo"
+                            aria-label={`Activar ${period.code}`}
+                            onClick={() => handleActivatePeriod(period)}
                           >
-                            <span>{formatDateRange(period.startDate)}</span>
-                            <ArrowRight size={12} aria-hidden="true" />
-                            <span>{formatDateRange(period.endDate)}</span>
-                          </span>
-                        </td>
-
-                        <td>
-                          {period.enrollmentStart || period.enrollmentEnd ? (
-                            <span
-                              className="date-range"
-                              title={`${formatDate(period.enrollmentStart)} → ${formatDate(period.enrollmentEnd)}`}
-                            >
-                              <span>{formatDateRange(period.enrollmentStart)}</span>
-                              <ArrowRight size={12} aria-hidden="true" />
-                              <span>{formatDateRange(period.enrollmentEnd)}</span>
-                            </span>
-                          ) : (
-                            <span className="cell-muted">—</span>
-                          )}
-                        </td>
-
-                        <td>
-
-                          {period.current && period.active !== false ? (
-
-                            <Badge variant="success" size="sm" dot>Vigente</Badge>
-
-                          ) : period.active === false ? (
-
-                            <Badge variant="danger" size="sm" dot>Inactivo</Badge>
-
-                          ) : (
-
-                            <Badge variant="outline" size="sm">Disponible</Badge>
-
-                          )}
-
-                        </td>
-
-                        <td>
-
-                          <div className="action-group" style={{ justifyContent: 'center' }}>
-
-                            {canEditPeriod && period.active !== false && !period.current && (
-
-                              <button
-
-                                type="button"
-
-                                className="action-btn primary"
-
-                                title="Activar periodo"
-
-                                aria-label={`Activar ${period.code}`}
-
-                                onClick={() => handleActivatePeriod(period)}
-
-                              >
-
-                                <CheckCircle2 size={15} />
-
-                              </button>
-
-                            )}
-
-                            {canEditPeriod && (
-
-                              <button
-
-                                type="button"
-
-                                className="action-btn primary"
-
-                                title="Editar"
-
-                                aria-label={`Editar ${period.code}`}
-
-                                onClick={() => openPeriodModal(period)}
-
-                              >
-
-                                <Pencil size={15} />
-
-                              </button>
-
-                            )}
-
-                            {canDeletePeriod && period.active !== false && !period.current && (
-
-                              <button
-
-                                type="button"
-
-                                className="action-btn danger"
-
-                                title="Desactivar"
-
-                                aria-label={`Desactivar ${period.code}`}
-
-                                onClick={() => handleDeletePeriod(period)}
-
-                              >
-
-                                <Trash2 size={15} />
-
-                              </button>
-
-                            )}
-
-                          </div>
-
-                        </td>
-
-                      </tr>
-
-                    ))}
-
-                    {periods.length === 0 && (
-
-                      <tr>
-
-                        <td colSpan={6}>
-                        <EmptyState
-                          compact
-                          icon={<CalendarDays size={22} />}
-                          title="Sin periodos registrados"
-                          description="Crea el primer periodo para habilitar la programación académica y la matrícula."
-                        />
-                      </td>
-
-                      </tr>
-
-                    )}
-
-                  </tbody>
-
-                </table>
-
-              </div>
+                            <CheckCircle2 size={15} />
+                          </button>
+                        )}
+                        {canEditPeriod && (
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            title="Editar"
+                            aria-label={`Editar ${period.code}`}
+                            onClick={() => openPeriodModal(period)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDeletePeriod && period.active !== false && !period.current && (
+                          <button
+                            type="button"
+                            className="action-btn danger"
+                            title="Desactivar"
+                            aria-label={`Desactivar ${period.code}`}
+                            onClick={() => handleDeletePeriod(period)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    ),
+                  },
+                ] as DataTableColumn<AcademicPeriodDto>[]}
+              />
 
             </div>
 
@@ -858,167 +922,147 @@ export const AcademicPage: React.FC = () => {
                 }
               />
 
-              <div className="data-table-wrap">
-
-                <table className="data-table data-table--stack table--courses">
-                  <colgroup>
-                    <col style={{ width: '11%' }} />
-                    <col style={{ width: '27%' }} />
-                    <col style={{ width: '8%' }} />
-                    <col style={{ width: '16%' }} />
-                    <col style={{ width: '14%' }} />
-                    <col style={{ width: '10%' }} />
-                    <col style={{ width: '14%' }} />
-                  </colgroup>
-
-                  <thead>
-
-                    <tr>
-
-                      <th>Código</th>
-
-                      <th>Curso</th>
-
-                      <th>Créditos</th>
-
-                      <th>Horas (T / P / Total)</th>
-
-                      <th>Tipo</th>
-
-                      <th>Estado</th>
-
-                      <th style={{ textAlign: 'center' }}>Acciones</th>
-
-                    </tr>
-
-                  </thead>
-
-                  <tbody>
-
-                    {courses.map((course) => (
-
-                      <tr key={course.id}>
-
-                        <td className="cell-strong cell-mono">{course.code}</td>
-
-                        <td>{course.name}</td>
-
-                        <td>{course.credits}</td>
-
-                        <td>{course.theoryHours} / {course.practiceHours} / {course.totalHours ?? course.theoryHours + course.practiceHours}</td>
-
-                        <td><Badge variant="role" size="sm">{COURSE_TYPES.find((t) => t.value === course.type)?.label ?? course.type}</Badge></td>
-
-                        <td>
-
-                          <Badge variant={course.active === false ? 'danger' : 'success'} size="sm" dot>
-
-                            {course.active === false ? 'Inactivo' : 'Activo'}
-
-                          </Badge>
-
-                        </td>
-
-                        <td>
-
-                          <div className="action-group" style={{ justifyContent: 'center' }}>
-
-                            {canEditCourse && (
-
-                              <button
-
-                                type="button"
-
-                                className="action-btn primary"
-
-                                title="Prerrequisitos"
-
-                                aria-label={`Prerrequisitos de ${course.code}`}
-
-                                onClick={() => setPrereqCourse(course)}
-
-                              >
-
-                                <GitBranch size={15} />
-
-                              </button>
-
-                            )}
-
-                            {canEditCourse && (
-
-                              <button
-
-                                type="button"
-
-                                className="action-btn primary"
-
-                                title="Editar"
-
-                                aria-label={`Editar ${course.code}`}
-
-                                onClick={() => openCourseModal(course)}
-
-                              >
-
-                                <Pencil size={15} />
-
-                              </button>
-
-                            )}
-
-                            {canDeleteCourse && course.active !== false && (
-
-                              <button
-
-                                type="button"
-
-                                className="action-btn danger"
-
-                                title="Desactivar"
-
-                                aria-label={`Desactivar ${course.code}`}
-
-                                onClick={() => handleDeleteCourse(course)}
-
-                              >
-
-                                <Trash2 size={15} />
-
-                              </button>
-
-                            )}
-
-                          </div>
-
-                        </td>
-
-                      </tr>
-
-                    ))}
-
-                    {courses.length === 0 && (
-
-                      <tr>
-
-                        <td colSpan={7}>
-                        <EmptyState
-                          compact
-                          icon={<BookOpen size={22} />}
-                          title="Sin cursos registrados"
-                          description="Crea el primer curso del catálogo para empezar a construir planes de estudio."
-                        />
-                      </td>
-
-                      </tr>
-
-                    )}
-
-                  </tbody>
-
-                </table>
-
-              </div>
+              <Toolbar>
+                <div className="search-box">
+                  <Search size={16} color="var(--text-muted)" />
+                  <input
+                    type="search"
+                    placeholder="Buscar curso por código o nombre..."
+                    value={courseSearch}
+                    onChange={(event) => setCourseSearch(event.target.value)}
+                  />
+                </div>
+                <Select
+                  className="field-select"
+                  aria-label="Filtrar por tipo de curso"
+                  value={courseTypeFilter}
+                  onChange={(event) => setCourseTypeFilter(event.target.value)}
+                >
+                  <option value="ALL">Todos los tipos</option>
+                  {COURSE_TYPES.map((type) => (
+                    <option key={type.value} value={type.value}>{type.label}</option>
+                  ))}
+                </Select>
+              </Toolbar>
+
+              <DataTable<CourseDto>
+                rows={filteredCourses}
+                rowKey={(course) => course.id ?? course.code}
+                tableClassName="table--courses"
+                sort={courseSort}
+                onSortChange={setCourseSort}
+                activeFilters={courseFilterChips}
+                onClearAllFilters={() => { setCourseSearch(''); setCourseTypeFilter('ALL'); }}
+                onRowClick={canEditCourse ? (course) => openCourseModal(course) : undefined}
+                emptyIcon={<BookOpen size={22} />}
+                emptyTitle={courses.length === 0 ? 'Sin cursos registrados' : 'Sin coincidencias'}
+                emptyDescription={
+                  courses.length === 0
+                    ? 'Crea el primer curso del catálogo para empezar a construir planes de estudio.'
+                    : 'Ajusta o limpia los filtros para ver otros cursos.'
+                }
+                emptyAction={
+                  courseFilterChips.length > 0 ? (
+                    <Button size="sm" variant="ghost" onClick={() => { setCourseSearch(''); setCourseTypeFilter('ALL'); }}>
+                      Limpiar filtros
+                    </Button>
+                  ) : undefined
+                }
+                columns={[
+                  {
+                    key: 'code',
+                    label: 'Código',
+                    width: '11%',
+                    sortable: true,
+                    cellClassName: 'cell-strong cell-mono',
+                    render: (course) => course.code,
+                  },
+                  {
+                    key: 'name',
+                    label: 'Curso',
+                    width: '27%',
+                    sortable: true,
+                    render: (course) => course.name,
+                  },
+                  {
+                    key: 'credits',
+                    label: 'Créditos',
+                    width: '9%',
+                    sortable: true,
+                    render: (course) => course.credits,
+                  },
+                  {
+                    key: 'totalHours',
+                    label: 'Horas (T / P / Total)',
+                    width: '16%',
+                    sortable: true,
+                    render: (course) => `${course.theoryHours} / ${course.practiceHours} / ${course.totalHours ?? course.theoryHours + course.practiceHours}`,
+                  },
+                  {
+                    key: 'type',
+                    label: 'Tipo',
+                    width: '14%',
+                    sortable: true,
+                    render: (course) => (
+                      <Badge variant="role" size="sm">{COURSE_TYPES.find((t) => t.value === course.type)?.label ?? course.type}</Badge>
+                    ),
+                  },
+                  {
+                    key: 'active',
+                    label: 'Estado',
+                    width: '9%',
+                    sortable: true,
+                    render: (course) => (
+                      <Badge variant={course.active === false ? 'danger' : 'success'} size="sm" dot>
+                        {course.active === false ? 'Inactivo' : 'Activo'}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: 'actions',
+                    label: 'Acciones',
+                    width: '14%',
+                    align: 'center',
+                    render: (course) => (
+                      <div className="action-group" style={{ justifyContent: 'center' }}>
+                        {canEditCourse && (
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            title="Prerrequisitos"
+                            aria-label={`Prerrequisitos de ${course.code}`}
+                            onClick={() => setPrereqCourse(course)}
+                          >
+                            <GitBranch size={15} />
+                          </button>
+                        )}
+                        {canEditCourse && (
+                          <button
+                            type="button"
+                            className="action-btn primary"
+                            title="Editar"
+                            aria-label={`Editar ${course.code}`}
+                            onClick={() => openCourseModal(course)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDeleteCourse && course.active !== false && (
+                          <button
+                            type="button"
+                            className="action-btn danger"
+                            title="Desactivar"
+                            aria-label={`Desactivar ${course.code}`}
+                            onClick={() => handleDeleteCourse(course)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    ),
+                  },
+                ] as DataTableColumn<CourseDto>[]}
+              />
 
             </div>
 
@@ -1048,6 +1092,8 @@ export const AcademicPage: React.FC = () => {
 
           icon={<CalendarDays size={20} color="var(--primary)" />}
 
+          isDirty={periodInitialSnapshot !== '' && JSON.stringify(periodForm) !== periodInitialSnapshot}
+
           onClose={() => setPeriodModal(false)}
 
         >
@@ -1072,13 +1118,13 @@ export const AcademicPage: React.FC = () => {
 
             <div className="modal-field-grid">
 
-              <Field label="Código" icon={<Hash size={13} />} hint="Formato recomendado: AAAA-I o AAAA-II.">
+              <Field label="Código" icon={<Hash size={13} />} required valid={Boolean(periodForm.code.trim())} hint="Formato recomendado: AAAA-I o AAAA-II.">
 
                 <input style={inputStyle} required value={periodForm.code} onChange={(e) => setPeriodForm({ ...periodForm, code: e.target.value })} placeholder="Ej. 2026-I" />
 
               </Field>
 
-              <Field label="Nombre" icon={<FileText size={13} />}>
+              <Field label="Nombre" icon={<FileText size={13} />} required valid={Boolean(periodForm.name.trim())}>
 
                 <input style={inputStyle} required value={periodForm.name} onChange={(e) => setPeriodForm({ ...periodForm, name: e.target.value })} placeholder="Ej. Periodo Académico 2026-I" />
 
@@ -1092,13 +1138,13 @@ export const AcademicPage: React.FC = () => {
 
             <div className="modal-field-grid">
 
-              <Field label="Inicio de clases" icon={<CalendarDays size={13} />}>
+              <Field label="Inicio de clases" icon={<CalendarDays size={13} />} required valid={Boolean(periodForm.startDate)}>
 
                 <DatePicker style={inputStyle} required ariaLabel="Inicio de clases" value={periodForm.startDate} onChange={(next) => setPeriodForm({ ...periodForm, startDate: next })} />
 
               </Field>
 
-              <Field label="Fin de clases" icon={<CalendarDays size={13} />}>
+              <Field label="Fin de clases" icon={<CalendarDays size={13} />} required valid={Boolean(periodForm.endDate)}>
 
                 <DatePicker style={inputStyle} required ariaLabel="Fin de clases" value={periodForm.endDate} onChange={(next) => setPeriodForm({ ...periodForm, endDate: next })} />
 
@@ -1112,13 +1158,13 @@ export const AcademicPage: React.FC = () => {
 
             <div className="modal-field-grid">
 
-              <Field label="Inicio de matrícula" icon={<UserCheck size={13} />}>
+              <Field label="Inicio de matrícula" icon={<UserCheck size={13} />} optional>
 
                 <DatePicker style={inputStyle} ariaLabel="Inicio de matrícula" value={periodForm.enrollmentStart ?? ''} onChange={(next) => setPeriodForm({ ...periodForm, enrollmentStart: next })} />
 
               </Field>
 
-              <Field label="Fin de matrícula" icon={<UserCheck size={13} />}>
+              <Field label="Fin de matrícula" icon={<UserCheck size={13} />} optional>
 
                 <DatePicker style={inputStyle} ariaLabel="Fin de matrícula" value={periodForm.enrollmentEnd ?? ''} onChange={(next) => setPeriodForm({ ...periodForm, enrollmentEnd: next })} />
 
@@ -1158,6 +1204,8 @@ export const AcademicPage: React.FC = () => {
 
           maxWidth="720px"
 
+          isDirty={courseInitialSnapshot !== '' && JSON.stringify(courseForm) !== courseInitialSnapshot}
+
           onClose={() => setCourseModal(false)}
 
         >
@@ -1183,19 +1231,19 @@ export const AcademicPage: React.FC = () => {
 
             <div className="modal-field-grid modal-field-grid--3">
 
-              <Field label="Código" icon={<Hash size={13} />} hint="Formato recomendado: MAT-101.">
+              <Field label="Código" icon={<Hash size={13} />} required valid={Boolean(courseForm.code.trim())} hint="Formato recomendado: MAT-101.">
 
                 <input style={inputStyle} required value={courseForm.code} onChange={(e) => setCourseForm({ ...courseForm, code: e.target.value })} placeholder="Ej. MAT-101" />
 
               </Field>
 
-              <Field label="Nombre" icon={<BookOpen size={13} />}>
+              <Field label="Nombre" icon={<BookOpen size={13} />} required valid={Boolean(courseForm.name.trim())}>
 
                 <input style={inputStyle} required value={courseForm.name} onChange={(e) => setCourseForm({ ...courseForm, name: e.target.value })} placeholder="Ej. Matemática I" />
 
               </Field>
 
-              <Field label="Tipo" icon={<Layers size={13} />}>
+              <Field label="Tipo" icon={<Layers size={13} />} required>
 
                 <Select style={inputStyle} value={courseForm.type} onChange={(e) => setCourseForm({ ...courseForm, type: e.target.value })}>
 
@@ -1213,19 +1261,19 @@ export const AcademicPage: React.FC = () => {
 
             <div className="modal-field-grid modal-field-grid--3">
 
-              <Field label="Créditos" icon={<Award size={13} />}>
+              <Field label="Créditos" icon={<Award size={13} />} required valid={courseForm.credits >= 1 && courseForm.credits <= 30}>
 
                 <input style={inputStyle} type="number" min={1} max={30} required value={courseForm.credits} onChange={(e) => setCourseForm({ ...courseForm, credits: Number(e.target.value) })} placeholder="Ej. 3" />
 
               </Field>
 
-              <Field label="Horas teóricas" icon={<Clock size={13} />}>
+              <Field label="Horas teóricas" icon={<Clock size={13} />} optional>
 
                 <input style={inputStyle} type="number" min={0} max={40} value={courseForm.theoryHours} onChange={(e) => setCourseForm({ ...courseForm, theoryHours: Number(e.target.value) })} placeholder="Ej. 2" />
 
               </Field>
 
-              <Field label="Horas prácticas" icon={<Clock size={13} />}>
+              <Field label="Horas prácticas" icon={<Clock size={13} />} optional>
 
                 <input style={inputStyle} type="number" min={0} max={40} value={courseForm.practiceHours} onChange={(e) => setCourseForm({ ...courseForm, practiceHours: Number(e.target.value) })} placeholder="Ej. 2" />
 
@@ -1233,7 +1281,7 @@ export const AcademicPage: React.FC = () => {
 
             </div>
 
-            <Field label="Descripción" icon={<AlignLeft size={13} />}>
+            <Field label="Descripción" icon={<AlignLeft size={13} />} optional>
 
               <input style={inputStyle} value={courseForm.description ?? ''} onChange={(e) => setCourseForm({ ...courseForm, description: e.target.value })} placeholder="Ej. Fundamentos de álgebra, funciones y cálculo diferencial" />
 

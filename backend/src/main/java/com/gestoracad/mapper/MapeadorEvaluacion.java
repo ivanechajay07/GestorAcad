@@ -27,6 +27,7 @@ public class MapeadorEvaluacion {
         dto.setDate(entity.getDate());
         dto.setMaxScore(entity.getMaxScore());
         dto.setActive(entity.isActive());
+        dto.setPublished(entity.isPublished());
         return dto;
     }
 

@@ -1,15 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
+  CalendarClock,
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Download,
   FileText,
   GraduationCap,
   History,
+  Inbox,
   Layers,
+  LayoutDashboard,
+  Megaphone,
+  MessageSquare,
   Search,
   TrendingUp,
 } from 'lucide-react';
@@ -17,22 +25,42 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
+import { LoadErrorPanel } from '../components/ui/LoadErrorPanel';
 import { Modal } from '../components/ui/Modal';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SectionHeader } from '../components/ui/SectionHeader';
 import { Select } from '../components/ui/Select';
 import { CourseDetailPanel } from '../components/portal/CourseDetailPanel';
+import { StudentAnnouncementsPanel } from '../components/portal/StudentAnnouncementsPanel';
 import { StudentAttendancePanel } from '../components/portal/StudentAttendancePanel';
+import { StudentCalendarPanel } from '../components/portal/StudentCalendarPanel';
+import { StudentCourseworkPanel } from '../components/portal/StudentCourseworkPanel';
+import { StudentNotificationsPanel } from '../components/portal/StudentNotificationsPanel';
+import { MessagesPanel } from '../components/portal/MessagesPanel';
+import { StudentServicesPanel } from '../components/portal/StudentServicesPanel';
 import { StudentEvaluationsPanel } from '../components/portal/StudentEvaluationsPanel';
 import { StudentPlanPanel } from '../components/portal/StudentPlanPanel';
 import { StudentSchedulePanel } from '../components/portal/StudentSchedulePanel';
 import type { StudentScheduleEntry } from '../components/portal/StudentSchedulePanel';
 import { useToast } from '../contexts/ToastContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { portalService } from '../services/portalService';
 import { reportService } from '../services/reportService';
+import { requestService } from '../services/requestService';
+import { approvalService } from '../services/approvalService';
+import type { TeacherRequestDto } from '../services/approvalService';
+import { studentNotificationService } from '../services/studentNotificationService';
+import { messagingService } from '../services/messagingService';
+import type { ConversationMessageDto, DirectMessageDto } from '../services/messagingService';
+import { fileService } from '../services/fileService';
+import { rubricService } from '../services/rubricService';
+import type { RubricNoteDto } from '../services/rubricService';
 import { academicInputStyle } from '../components/academic/AcademicUi';
-import { getApiErrorMessage } from '../utils/apiErrors';
-import type { PortalAttendanceDto, PortalCourseDto, StudentPortalDto } from '../services/portalService';
+import { getApiErrorMessage, getApiErrorStatus } from '../utils/apiErrors';
+import { STUDENT_VIEW_TITLES } from '../utils/pageTitles';
+import type { PortalAnnouncementDto, PortalAttendanceDto, PortalCourseworkDto, PortalCourseDto, PortalGradeDto, PortalTaskDto, StudentAccountDto, StudentPortalDto, TeacherEvaluationDto, TeacherEvaluationPayload } from '../services/portalService';
+import type { RequestPayload, StudentRequestDto } from '../services/requestService';
+import type { StudentNotificationDto } from '../services/studentNotificationService';
 import {
   attendanceRate,
   averageByPeriod,
@@ -44,6 +72,7 @@ import {
   globalAttendance,
   periodAverage,
 } from '../utils/portal';
+import { buildStudentCalendar } from '../utils/studentCalendar';
 
 const formatDate = (value?: string | null): string => {
   if (!value) return '—';
@@ -53,11 +82,65 @@ const formatDate = (value?: string | null): string => {
     : date.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
+type StudentView =
+  | 'resumen'
+  | 'cursos'
+  | 'trabajo'
+  | 'bandeja'
+  | 'servicios'
+  | 'horario'
+  | 'evaluaciones'
+  | 'calendario'
+  | 'malla'
+  | 'historial';
+
+const VIEW_KEYS: StudentView[] = [
+  'resumen', 'cursos', 'trabajo', 'bandeja', 'servicios',
+  'horario', 'evaluaciones', 'calendario', 'malla', 'historial',
+];
+
+const isStudentView = (value: string | null): value is StudentView =>
+  value !== null && VIEW_KEYS.includes(value as StudentView);
+
+const INBOX_TAB_KEYS = ['comunicados', 'notificaciones', 'mensajes'] as const;
+
+type InboxTab = (typeof INBOX_TAB_KEYS)[number];
+
+const INBOX_TAB_IDS: Record<InboxTab, string> = {
+  comunicados: 'student-inbox-tab-comunicados',
+  notificaciones: 'student-inbox-tab-notificaciones',
+  mensajes: 'student-inbox-tab-mensajes',
+};
+
+const INBOX_PANEL_IDS: Record<InboxTab, string> = {
+  comunicados: 'student-inbox-panel-comunicados',
+  notificaciones: 'student-inbox-panel-notificaciones',
+  mensajes: 'student-inbox-panel-mensajes',
+};
+
+const CALENDAR_TYPE_LABELS: Record<string, string> = {
+  EVALUACION: 'Evaluación',
+  TAREA: 'Tarea',
+  PERIODO: 'Periodo',
+  MATRICULA: 'Matrícula',
+};
+
 export const StudentPortalPage: React.FC = () => {
   const toast = useToast();
+  const { confirm } = useConfirm();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [view, setView] = useState<StudentView>(() => {
+    const query = searchParams.get('view');
+    return isStudentView(query) ? query : 'resumen';
+  });
+  const [inboxTab, setInboxTab] = useState<InboxTab>(() => {
+    const tab = searchParams.get('tab');
+    return tab === 'notificaciones' || tab === 'mensajes' ? tab : 'comunicados';
+  });
   const [data, setData] = useState<StudentPortalDto | null>(null);
   const [history, setHistory] = useState<PortalCourseDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [selected, setSelected] = useState<PortalCourseDto | null>(null);
   const [historyPeriod, setHistoryPeriod] = useState('ALL');
@@ -65,35 +148,218 @@ export const StudentPortalPage: React.FC = () => {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [downloadingReport, setDownloadingReport] = useState(false);
   const [attendanceCourse, setAttendanceCourse] = useState<PortalCourseDto | null>(null);
+  const [rubricOpen, setRubricOpen] = useState(false);
+  const [rubricEvaluationName, setRubricEvaluationName] = useState('');
+  const [rubric, setRubric] = useState<RubricNoteDto | null>(null);
+  const [rubricLoading, setRubricLoading] = useState(false);
+  const [rubricError, setRubricError] = useState<string | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<PortalAttendanceDto[]>([]);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [justifyRecord, setJustifyRecord] = useState<PortalAttendanceDto | null>(null);
   const [justifyReason, setJustifyReason] = useState('');
+  const [justifyFile, setJustifyFile] = useState<File | null>(null);
   const [justifyError, setJustifyError] = useState<string | null>(null);
   const [justifySaving, setJustifySaving] = useState(false);
+  const [announcements, setAnnouncements] = useState<PortalAnnouncementDto[]>([]);
+  const [announcementsLoading, setAnnouncementsLoading] = useState(true);
+  const [markingAnnouncementId, setMarkingAnnouncementId] = useState<number | null>(null);
+  const [coursework, setCoursework] = useState<PortalCourseworkDto>({ materials: [], tasks: [] });
+  const [courseworkLoading, setCourseworkLoading] = useState(true);
+  const [taskToSubmit, setTaskToSubmit] = useState<PortalTaskDto | null>(null);
+  const [submissionContent, setSubmissionContent] = useState('');
+  const [submissionLink, setSubmissionLink] = useState('');
+  const [submissionFile, setSubmissionFile] = useState<File | null>(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [submissionSaving, setSubmissionSaving] = useState(false);
+  const [requests, setRequests] = useState<StudentRequestDto[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [reviewRequests, setReviewRequests] = useState<TeacherRequestDto[]>([]);
+  const [reviewTarget, setReviewTarget] = useState<PortalGradeDto | null>(null);
+  const [reviewReason, setReviewReason] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [downloadingEnrollment, setDownloadingEnrollment] = useState(false);
+  const [cancelingRequestId, setCancelingRequestId] = useState<number | null>(null);
+  const [notifications, setNotifications] = useState<StudentNotificationDto[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [markingNotificationId, setMarkingNotificationId] = useState<number | null>(null);
+  const [conversations, setConversations] = useState<ConversationMessageDto[]>([]);
+  const [messages, setMessages] = useState<DirectMessageDto[]>([]);
+  const [selectedConversationKey, setSelectedConversationKey] = useState<string | null>(null);
+  const selectedConversationKeyRef = useRef<string | null>(null);
+  selectedConversationKeyRef.current = selectedConversationKey;
+  const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messageSending, setMessageSending] = useState(false);
+  const [messageAttachmentSending, setMessageAttachmentSending] = useState(false);
+  const [teacherEvaluations, setTeacherEvaluations] = useState<TeacherEvaluationDto[]>([]);
+  const [teacherEvaluationsLoading, setTeacherEvaluationsLoading] = useState(true);
+  const [savingEvaluationSectionId, setSavingEvaluationSectionId] = useState<number | null>(null);
+  const [account, setAccount] = useState<StudentAccountDto | null>(null);
+  const [accountLoading, setAccountLoading] = useState(true);
 
   useEffect(() => {
-    portalService
-      .getStudentSummary()
-      .then((res) => setData(res.data))
-      .catch(() => toast.error('No se pudo cargar tu avance académico'))
-      .finally(() => setLoading(false));
+    const query = searchParams.get('view');
+    setView(isStudentView(query) ? query : 'resumen');
+    const tab = searchParams.get('tab');
+    if (tab === 'notificaciones' || tab === 'comunicados' || tab === 'mensajes') {
+      setInboxTab(tab);
+    }
+  }, [searchParams]);
+
+  const changeView = (next: StudentView) => {
+    setView(next);
+    const params = new URLSearchParams(searchParams);
+    params.set('view', next);
+    if (next !== 'bandeja') {
+      params.delete('tab');
+    }
+    setSearchParams(params, { replace: true });
+  };
+
+  const openReviewRequest = (grade: PortalGradeDto) => {
+    if (grade.evaluationId == null) return;
+    setReviewTarget(grade);
+    setReviewReason('');
+    setReviewError(null);
+  };
+
+  const submitReviewRequest = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!reviewTarget?.evaluationId) return;
+    if (reviewReason.trim().length < 10) {
+      setReviewError('Describe el motivo con al menos 10 caracteres.');
+      return;
+    }
+    setReviewSaving(true);
+    try {
+      const response = await approvalService.createReviewRequest(reviewTarget.evaluationId, {
+        reason: reviewReason.trim(),
+      });
+      setReviewRequests((items) => [response.data, ...items]);
+      setReviewTarget(null);
+      toast.success('Solicitud de revisión enviada al docente.');
+    } catch (err) {
+      setReviewError(getApiErrorMessage(err, 'No se pudo enviar la solicitud de revisión.'));
+    } finally {
+      setReviewSaving(false);
+    }
+  };
+
+  const changeInboxTab = (next: InboxTab) => {
+    setInboxTab(next);
+    const params = new URLSearchParams(searchParams);
+    params.set('view', 'bandeja');
+    params.set('tab', next);
+    setSearchParams(params, { replace: true });
+  };
+
+  const handleInboxTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, current: InboxTab) => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const index = INBOX_TAB_KEYS.indexOf(current);
+    let nextIndex = index;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % INBOX_TAB_KEYS.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + INBOX_TAB_KEYS.length) % INBOX_TAB_KEYS.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = INBOX_TAB_KEYS.length - 1;
+    const next = INBOX_TAB_KEYS[nextIndex];
+    changeInboxTab(next);
+    window.requestAnimationFrame(() => document.getElementById(INBOX_TAB_IDS[next])?.focus());
+  };
+
+  const loadSummary = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const response = await portalService.getStudentSummary();
+      setData(response.data);
+    } catch (err) {
+      if (getApiErrorStatus(err) === 404) {
+        setData(null);
+      } else {
+        setLoadError(getApiErrorMessage(err, 'No se pudo cargar tu avance académico.'));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSummary();
 
     portalService
       .getStudentHistory()
       .then((res) => setHistory(res.data))
       .catch(() => toast.error('No se pudo cargar tu historial académico'))
       .finally(() => setHistoryLoading(false));
-  }, [toast]);
+
+    portalService
+      .getStudentAnnouncements()
+      .then((res) => setAnnouncements(res.data))
+      .catch(() => toast.error('No se pudieron cargar los comunicados'))
+      .finally(() => setAnnouncementsLoading(false));
+
+    portalService
+      .getStudentCoursework()
+      .then((res) => setCoursework(res.data))
+      .catch(() => toast.error('No se pudieron cargar los materiales y tareas'))
+      .finally(() => setCourseworkLoading(false));
+
+    requestService
+      .getStudentRequests()
+      .then((res) => setRequests(res.data))
+      .catch(() => toast.error('No se pudieron cargar tus solicitudes'))
+      .finally(() => setRequestsLoading(false));
+
+    approvalService
+      .getStudentReviewRequests()
+      .then((res) => setReviewRequests(res.data))
+      .catch(() => undefined);
+
+    studentNotificationService
+      .getStudentNotifications()
+      .then((res) => setNotifications(res.data))
+      .catch(() => toast.error('No se pudieron cargar tus notificaciones'))
+      .finally(() => setNotificationsLoading(false));
+
+    portalService
+      .getStudentTeacherEvaluations()
+      .then((res) => setTeacherEvaluations(res.data))
+      .catch(() => toast.error('No se pudieron cargar tus evaluaciones docentes'))
+      .finally(() => setTeacherEvaluationsLoading(false));
+
+    portalService
+      .getStudentPayments()
+      .then((res) => setAccount(res.data))
+      .catch(() => toast.error('No se pudo cargar tu estado de cuenta'))
+      .finally(() => setAccountLoading(false));
+  }, [loadSummary, toast]);
 
   const currentAttendance = useMemo(() => globalAttendance(data?.courses ?? []), [data]);
   const alerts = useMemo(
     () => buildStudentAlerts(data?.courses ?? [], data?.minimumGrade ?? 12),
     [data]
   );
+  const unreadAnnouncements = useMemo(
+    () => announcements.filter((announcement) => !announcement.read).length,
+    [announcements]
+  );
+  const pendingTasks = useMemo(
+    () => coursework.tasks.filter((task) => !task.submission).length,
+    [coursework]
+  );
+  const pendingRequests = useMemo(
+    () => requests.filter((request) => request.status === 'PENDIENTE').length,
+    [requests]
+  );
 
   const historyPeriods = useMemo(
     () => Array.from(new Set(history.map((course) => course.periodCode))).sort((a, b) => b.localeCompare(a)),
+    [history]
+  );
+  const historyCredits = useMemo(
+    () => history.reduce((sum, course) => sum + (course.credits ?? 0), 0),
     [history]
   );
 
@@ -111,6 +377,30 @@ export const StudentPortalPage: React.FC = () => {
   }, [filteredHistory]);
 
   const evolution = useMemo(() => averageByPeriod(history), [history]);
+  const calendarEvents = useMemo(
+    () => buildStudentCalendar(data, coursework.tasks),
+    [data, coursework.tasks]
+  );
+  const unreadNotifications = useMemo(
+    () => notifications.filter((notification) => !notification.read).length,
+    [notifications]
+  );
+  const unreadMessages = useMemo(
+    () => conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0),
+    [conversations]
+  );
+  const upcomingTasks = useMemo(
+    () => coursework.tasks
+      .filter((task) => !task.submission)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .slice(0, 4),
+    [coursework.tasks]
+  );
+  const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const upcomingEvents = useMemo(
+    () => calendarEvents.filter((event) => event.date >= todayISO).slice(0, 5),
+    [calendarEvents, todayISO]
+  );
 
   const scheduleEntries = useMemo<StudentScheduleEntry[]>(() => {
     const entries: StudentScheduleEntry[] = [];
@@ -164,9 +454,27 @@ export const StudentPortalPage: React.FC = () => {
     }
   };
 
+  const openRubric = async (evaluationId: number, evaluationName?: string) => {
+    setSelected(null);
+    setRubricEvaluationName(evaluationName ?? 'Evaluación');
+    setRubric(null);
+    setRubricError(null);
+    setRubricOpen(true);
+    setRubricLoading(true);
+    try {
+      const response = await rubricService.getMyRubric(evaluationId);
+      setRubric(response.data);
+    } catch (err) {
+      setRubricError(getApiErrorMessage(err, 'No se pudo cargar la rúbrica de la evaluación.'));
+    } finally {
+      setRubricLoading(false);
+    }
+  };
+
   const openJustification = (record: PortalAttendanceDto) => {
     setJustifyRecord(record);
     setJustifyReason('');
+    setJustifyFile(null);
     setJustifyError(null);
   };
 
@@ -181,7 +489,7 @@ export const StudentPortalPage: React.FC = () => {
 
     setJustifySaving(true);
     try {
-      await portalService.requestAttendanceJustification(justifyRecord.id, reason);
+      await portalService.requestAttendanceJustification(justifyRecord.id, reason, justifyFile);
       toast.success('Justificación enviada. El docente la revisará.');
       setJustifyRecord(null);
       if (attendanceCourse) {
@@ -195,8 +503,405 @@ export const StudentPortalPage: React.FC = () => {
     }
   };
 
+  const [markingAllAnnouncements, setMarkingAllAnnouncements] = useState(false);
+
+  const markAnnouncementRead = async (announcementId: number) => {
+    setMarkingAnnouncementId(announcementId);
+    try {
+      const response = await portalService.markStudentAnnouncementRead(announcementId);
+      setAnnouncements((items) => items.map((item) =>
+        item.id === announcementId ? { ...item, ...response.data } : item
+      ));
+    } catch {
+      toast.error('No se pudo marcar el comunicado como leído.');
+    } finally {
+      setMarkingAnnouncementId(null);
+    }
+  };
+
+  const markAllAnnouncementsRead = async () => {
+    const unreadIds = announcements.filter((item) => !item.read).map((item) => item.id);
+    if (unreadIds.length === 0) return;
+    setMarkingAllAnnouncements(true);
+    try {
+      const results = await Promise.allSettled(
+        unreadIds.map((id) => portalService.markStudentAnnouncementRead(id))
+      );
+      const updatedById = new Map<number, typeof announcements[number]>();
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') {
+          updatedById.set(unreadIds[index], result.value.data);
+        }
+      });
+      if (updatedById.size > 0) {
+        setAnnouncements((items) =>
+          items.map((item) => {
+            const updated = updatedById.get(item.id);
+            return updated ? { ...item, ...updated } : item;
+          })
+        );
+      }
+      if (updatedById.size === unreadIds.length) {
+        toast.success('Todos los comunicados se marcaron como leídos.');
+      } else {
+        toast.warning('Algunos comunicados no se pudieron marcar como leídos.');
+      }
+    } finally {
+      setMarkingAllAnnouncements(false);
+    }
+  };
+
+  const openTaskSubmission = (task: PortalTaskDto) => {
+    setTaskToSubmit(task);
+    setSubmissionContent(task.submission?.content ?? '');
+    setSubmissionLink(task.submission?.link ?? '');
+    setSubmissionFile(null);
+    setSubmissionError(null);
+  };
+
+  const submitTaskSubmission = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!taskToSubmit) return;
+
+    const content = submissionContent.trim();
+    const link = submissionLink.trim();
+    if (!content && !link && !submissionFile) {
+      setSubmissionError('Registra el contenido, un enlace o un archivo adjunto.');
+      return;
+    }
+
+    setSubmissionSaving(true);
+    try {
+      const response = await portalService.submitStudentTask(taskToSubmit.id, {
+        content: content || undefined,
+        link: link || undefined,
+      }, submissionFile);
+      setCoursework((current) => ({
+        ...current,
+        tasks: current.tasks.map((task) =>
+          task.id === response.data.taskId ? { ...task, submission: response.data } : task
+        ),
+      }));
+      setTaskToSubmit(null);
+      toast.success('Entrega registrada correctamente.');
+    } catch (err) {
+      setSubmissionError(getApiErrorMessage(err, 'No se pudo registrar la entrega.'));
+    } finally {
+      setSubmissionSaving(false);
+    }
+  };
+
+  const downloadEnrollmentCertificate = async () => {
+    setDownloadingEnrollment(true);
+    try {
+      const filename = await reportService.exportStudentEnrollment();
+      toast.success(`Constancia generada: ${filename}`);
+    } catch {
+      toast.error('No se pudo generar la constancia de matrícula.');
+    } finally {
+      setDownloadingEnrollment(false);
+    }
+  };
+
+  const createStudentRequest = async (payload: RequestPayload): Promise<string | null> => {
+    try {
+      const response = await requestService.createStudentRequest(payload);
+      setRequests((current) => [response.data, ...current]);
+      toast.success('Solicitud registrada. La administración la revisará.');
+      return null;
+    } catch (err) {
+      return getApiErrorMessage(err, 'No se pudo registrar la solicitud.');
+    }
+  };
+
+  const cancelStudentRequest = async (request: StudentRequestDto) => {
+    const ok = await confirm({
+      title: 'Cancelar solicitud',
+      message: `La solicitud de ${request.type === 'RETIRO_CURSO' ? 'retiro de curso' : request.type === 'CAMBIO_SECCION' ? 'cambio de sección' : 'gestión académica'} quedará cancelada.`,
+      confirmLabel: 'Cancelar solicitud',
+      cancelLabel: 'Volver',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    setCancelingRequestId(request.id);
+    try {
+      const response = await requestService.cancelStudentRequest(request.id);
+      setRequests((current) => current.map((item) =>
+        item.id === request.id ? response.data : item
+      ));
+      toast.success('Solicitud cancelada.');
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'No se pudo cancelar la solicitud.'));
+    } finally {
+      setCancelingRequestId(null);
+    }
+  };
+
+  const markNotification = async (notificationId: number) => {
+    setMarkingNotificationId(notificationId);
+    try {
+      const response = await studentNotificationService.markNotificationRead(notificationId);
+      setNotifications((current) => current.map((item) =>
+        item.id === notificationId ? response.data : item
+      ));
+    } catch {
+      toast.error('No se pudo marcar la notificación como leída.');
+    } finally {
+      setMarkingNotificationId(null);
+    }
+  };
+
+  const markAllNotifications = async () => {
+    try {
+      await studentNotificationService.markAllNotificationsRead();
+      setNotifications((current) => current.map((item) => ({ ...item, read: true })));
+      toast.success('Notificaciones marcadas como leídas.');
+    } catch {
+      toast.error('No se pudieron marcar las notificaciones.');
+    }
+  };
+
+  const conversationKey = (conversation: ConversationMessageDto): string =>
+    `${conversation.sectionId}-${conversation.teacherId}-${conversation.studentId}`;
+
+  const loadStudentConversation = async (conversation: ConversationMessageDto) => {
+    setMessagesLoading(true);
+    try {
+      const response = await messagingService.getStudentConversation(
+        conversation.sectionId,
+        conversation.teacherId
+      );
+      setMessages(response.data);
+      setConversations((items) => items.map((item) => (
+        conversationKey(item) === conversationKey(conversation)
+          ? { ...item, unreadCount: 0 }
+          : item
+      )));
+    } catch {
+      toast.error('No se pudo cargar la conversación.');
+    } finally {
+      setMessagesLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (inboxTab !== 'mensajes') return;
+    setConversationsLoading(true);
+    messagingService.getStudentConversations()
+      .then((response) => setConversations(response.data))
+      .catch(() => toast.error('No se pudieron cargar los mensajes.'))
+      .finally(() => setConversationsLoading(false));
+  }, [inboxTab, toast]);
+
+  useEffect(() => {
+    if (inboxTab !== 'mensajes') return;
+    const timer = window.setInterval(() => {
+      messagingService.getStudentConversations()
+        .then((response) => setConversations(response.data))
+        .catch(() => undefined);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [inboxTab]);
+
+  useEffect(() => {
+    if (inboxTab !== 'mensajes') return;
+    const controller = new AbortController();
+    let retryTimer: number | undefined;
+    let stopped = false;
+
+    const connect = async () => {
+      try {
+        await messagingService.streamMessages((message) => {
+          const key = `${message.sectionId}-${message.teacherId}-${message.studentId}`;
+          if (key === selectedConversationKeyRef.current) {
+            setMessages((items) => (
+              items.some((item) => item.id === message.id) ? items : [...items, message]
+            ));
+          } else {
+            toast.success(`Nuevo mensaje de ${message.teacherName || 'un docente'}.`);
+          }
+          messagingService.getStudentConversations()
+            .then((response) => setConversations(response.data))
+            .catch(() => undefined);
+        }, (receipt) => {
+          const key = `${receipt.sectionId}-${receipt.teacherId}-${receipt.studentId}`;
+          if (key !== selectedConversationKeyRef.current) return;
+          setMessages((items) => items.map((item) => (
+            item.senderRole === 'ESTUDIANTE'
+              ? { ...item, read: true, readAt: receipt.readAt }
+              : item
+          )));
+        }, controller.signal);
+      } catch {
+        if (stopped || controller.signal.aborted) return;
+        retryTimer = window.setTimeout(() => void connect(), 3_000);
+      }
+    };
+
+    void connect();
+    return () => {
+      stopped = true;
+      controller.abort();
+      if (retryTimer) window.clearTimeout(retryTimer);
+    };
+  }, [inboxTab, toast]);
+
+  useEffect(() => {
+    if (inboxTab !== 'mensajes' || !selectedConversationKey) return;
+    const conversation = conversations.find((item) => conversationKey(item) === selectedConversationKey);
+    if (!conversation) return;
+    const timer = window.setInterval(() => {
+      messagingService.getStudentConversation(conversation.sectionId, conversation.teacherId)
+        .then((response) => setMessages(response.data))
+        .catch(() => undefined);
+    }, 4_000);
+    return () => window.clearInterval(timer);
+  }, [inboxTab, selectedConversationKey, conversations]);
+
+  useEffect(() => {
+    if (inboxTab !== 'mensajes' || selectedConversationKey || conversations.length === 0) return;
+    const first = conversations[0];
+    setSelectedConversationKey(conversationKey(first));
+    void loadStudentConversation(first);
+  }, [inboxTab, conversations, selectedConversationKey]);
+
+  const selectStudentConversation = (conversation: ConversationMessageDto) => {
+    setSelectedConversationKey(conversationKey(conversation));
+    void loadStudentConversation(conversation);
+  };
+
+  const sendStudentMessage = async (content: string): Promise<boolean> => {
+    if (!selectedConversationKey) return false;
+    const conversation = conversations.find((item) => conversationKey(item) === selectedConversationKey);
+    if (!conversation) return false;
+    setMessageSending(true);
+    try {
+      const response = await messagingService.sendStudentMessage(
+        conversation.sectionId,
+        conversation.teacherId,
+        content
+      );
+      setMessages((items) => [...items, response.data]);
+      setConversations((items) => items.map((item) => (
+        conversationKey(item) === selectedConversationKey
+          ? { ...item, lastMessage: content, lastMessageAt: response.data.createdAt }
+          : item
+      )));
+      return true;
+    } catch {
+      toast.error('No se pudo enviar el mensaje.');
+      return false;
+    } finally {
+      setMessageSending(false);
+    }
+  };
+
+  const sendStudentAttachment = async (file: File, content: string): Promise<boolean> => {
+    if (!selectedConversationKey) return false;
+    const conversation = conversations.find((item) => conversationKey(item) === selectedConversationKey);
+    if (!conversation) return false;
+    setMessageAttachmentSending(true);
+    try {
+      const response = await messagingService.sendStudentAttachment(
+        conversation.sectionId,
+        conversation.teacherId,
+        content,
+        file
+      );
+      setMessages((items) => [...items, response.data]);
+      setConversations((items) => items.map((item) => (
+        conversationKey(item) === selectedConversationKey
+          ? {
+            ...item,
+            lastMessage: content || `Adjunto: ${response.data.attachmentName ?? file.name}`,
+            lastMessageAt: response.data.createdAt,
+          }
+          : item
+      )));
+      return true;
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'No se pudo enviar el adjunto.'));
+      return false;
+    } finally {
+      setMessageAttachmentSending(false);
+    }
+  };
+
+  const downloadMessageAttachment = async (message: DirectMessageDto) => {
+    try {
+      await fileService.downloadAttachment('messages', message.id, message.attachmentName ?? 'adjunto');
+    } catch {
+      toast.error('No se pudo descargar el adjunto.');
+    }
+  };
+
+  const downloadMaterialAttachment = async (material: { id: number; attachmentName?: string | null }) => {
+    try {
+      await fileService.downloadAttachment('materials', material.id, material.attachmentName ?? 'material');
+    } catch {
+      toast.error('No se pudo descargar el archivo del material.');
+    }
+  };
+
+  const downloadSubmissionAttachment = async (submission: { id: number; attachmentName?: string | null }) => {
+    try {
+      await fileService.downloadAttachment('submissions', submission.id, submission.attachmentName ?? 'entrega');
+    } catch {
+      toast.error('No se pudo descargar el archivo de la entrega.');
+    }
+  };
+
+  const downloadJustificationAttachment = async (record: PortalAttendanceDto) => {
+    if (!record.justificationId) return;
+    try {
+      await fileService.downloadAttachment(
+        'justifications',
+        record.justificationId,
+        record.justificationAttachmentName ?? 'sustento'
+      );
+    } catch {
+      toast.error('No se pudo descargar el sustento de la justificación.');
+    }
+  };
+
+  const saveTeacherEvaluation = async (
+    sectionId: number,
+    payload: TeacherEvaluationPayload
+  ): Promise<string | null> => {
+    setSavingEvaluationSectionId(sectionId);
+    try {
+      const response = await portalService.saveStudentTeacherEvaluation(sectionId, payload);
+      setTeacherEvaluations((current) => {
+        const exists = current.some((item) => item.sectionId === sectionId);
+        return exists
+          ? current.map((item) => item.sectionId === sectionId ? response.data : item)
+          : [response.data, ...current];
+      });
+      toast.success('Evaluación docente registrada.');
+      return null;
+    } catch (err) {
+      return getApiErrorMessage(err, 'No se pudo registrar la evaluación docente.');
+    } finally {
+      setSavingEvaluationSectionId(null);
+    }
+  };
+
   if (loading) {
     return <LoadingSpinner message="Consultando tu avance académico..." />;
+  }
+
+  if (loadError && !data) {
+    return (
+      <div className="glass-panel student-panel">
+        <LoadErrorPanel
+          title="No se pudo cargar tu avance académico"
+          message={loadError}
+          onRetry={() => void loadSummary()}
+          retrying={loading}
+        />
+      </div>
+    );
   }
 
   if (!data) {
@@ -212,14 +917,15 @@ export const StudentPortalPage: React.FC = () => {
   }
 
   const evaluationCount = data.courses.reduce((sum, course) => sum + course.grades.length, 0);
+  const viewTitle = STUDENT_VIEW_TITLES[view];
 
   return (
-    <div className="page-stack">
+    <div className="page-stack student-portal-page">
       <PageHeader
-        title="Mi avance académico"
+        title={viewTitle}
         subtitle={`${data.firstName} ${data.lastName} · ${data.career ?? 'Sin carrera asignada'}`}
         icon={<GraduationCap size={26} color="#ffffff" />}
-        breadcrumbs={[{ label: 'Mi espacio' }, { label: 'Avance académico' }]}
+        breadcrumbs={[{ label: 'Mi avance académico' }, { label: viewTitle }]}
         badges={
           <>
             <Badge variant="outline" size="sm">{data.code}</Badge>
@@ -254,6 +960,9 @@ export const StudentPortalPage: React.FC = () => {
         ]}
       />
 
+        <div className="student-workspace__content">
+          {view === 'resumen' && (
+            <>
       {data.courses.length > 0 && (
         alerts.length > 0 ? (
           <section className="glass-panel student-panel" aria-label="Alertas académicas">
@@ -294,11 +1003,352 @@ export const StudentPortalPage: React.FC = () => {
         )
       )}
 
+      <section className="glass-panel student-panel" aria-label="Resumen del periodo">
+        <SectionHeader
+          compact
+          icon={<LayoutDashboard size={18} />}
+          eyebrow="Resumen"
+          title="Tu periodo en un vistazo"
+          description="Accesos rápidos a lo que tienes pendiente."
+          aside={<Badge variant="outline" size="sm">{data.periodCode ?? 'Periodo actual'}</Badge>}
+        />
+        <div className="student-overview-grid">
+          <button type="button" className="student-overview-card" onClick={() => changeView('trabajo')}>
+            <span className="student-overview-card__icon"><ClipboardList size={20} /></span>
+            <strong>{pendingTasks}</strong>
+            <span>{pendingTasks === 1 ? 'tarea pendiente' : 'tareas pendientes'}</span>
+            <small>{upcomingTasks[0]?.title ?? 'Sin entregas próximas'}</small>
+          </button>
+          <button type="button" className="student-overview-card" onClick={() => changeView('bandeja')}>
+            <span className="student-overview-card__icon"><Inbox size={20} /></span>
+            <strong>{unreadAnnouncements + unreadNotifications + unreadMessages}</strong>
+            <span>novedades sin leer</span>
+            <small>{unreadAnnouncements} comunicados · {unreadNotifications} notificaciones · {unreadMessages} mensajes</small>
+          </button>
+          <button type="button" className="student-overview-card" onClick={() => changeView('servicios')}>
+            <span className="student-overview-card__icon"><FileText size={20} /></span>
+            <strong>{pendingRequests}</strong>
+            <span>solicitudes en revisión</span>
+            <small>{account?.overdueCount ? `${account.overdueCount} pago(s) vencido(s)` : 'Estado de cuenta al día'}</small>
+          </button>
+          <button type="button" className="student-overview-card" onClick={() => changeView('calendario')}>
+            <span className="student-overview-card__icon"><CalendarDays size={20} /></span>
+            <strong>{upcomingEvents[0] ? formatDate(upcomingEvents[0].date) : '—'}</strong>
+            <span>próximo evento</span>
+            <small>{upcomingEvents[0]?.title ?? 'Sin eventos próximos'}</small>
+          </button>
+        </div>
+      </section>
+
+      <div className="student-resumen-grid">
+        <section className="glass-panel student-panel" aria-label="Próximas entregas">
+          <SectionHeader
+            compact
+            icon={<ClipboardList size={18} />}
+            eyebrow="Entregas"
+            title="Próximas entregas"
+            description="Tareas pendientes ordenadas por fecha límite."
+            aside={
+              <Button
+                size="sm"
+                variant="ghost"
+                rightIcon={<ArrowRight size={14} />}
+                onClick={() => changeView('trabajo')}
+              >
+                Ver todo
+              </Button>
+            }
+          />
+          {courseworkLoading ? (
+            <LoadingSpinner message="Cargando entregas..." />
+          ) : upcomingTasks.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<CheckCircle2 size={22} />}
+              title="Sin entregas pendientes"
+              description="No tienes tareas por entregar en este momento."
+              action={(
+                <Button size="sm" variant="ghost" onClick={() => changeView('trabajo')}>
+                  Ver trabajo del curso
+                </Button>
+              )}
+            />
+          ) : (
+            <ul className="student-agenda-list">
+              {upcomingTasks.map((task) => {
+                const overdue = task.dueDate < todayISO;
+                return (
+                  <li className="student-agenda-item" key={task.id}>
+                    <span className={`student-agenda-item__date${overdue ? ' is-overdue' : ''}`}>
+                      <strong>{formatDate(task.dueDate)}</strong>
+                      <small>{overdue ? 'Vencida' : 'Entrega'}</small>
+                    </span>
+                    <div className="student-agenda-item__body">
+                      <strong>{task.title}</strong>
+                      <span>{task.courseCode}-{task.sectionCode} · {task.courseName}</span>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => openTaskSubmission(task)}
+                    >
+                      Entregar
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="glass-panel student-panel" aria-label="Próximos eventos">
+          <SectionHeader
+            compact
+            icon={<CalendarClock size={18} />}
+            eyebrow="Agenda"
+            title="Próximos eventos"
+            description="Evaluaciones, entregas y fechas administrativas."
+            aside={
+              <Button
+                size="sm"
+                variant="ghost"
+                rightIcon={<ArrowRight size={14} />}
+                onClick={() => changeView('calendario')}
+              >
+                Ver calendario
+              </Button>
+            }
+          />
+          {upcomingEvents.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<CalendarDays size={22} />}
+              title="Sin eventos próximos"
+              description="Cuando se publiquen nuevas fechas, aparecerán aquí."
+            />
+          ) : (
+            <ul className="student-agenda-list">
+              {upcomingEvents.map((event) => (
+                <li className="student-agenda-item" key={event.id}>
+                  <span className="student-agenda-item__date">
+                    <strong>{formatDate(event.date)}</strong>
+                    <small>{CALENDAR_TYPE_LABELS[event.type] ?? event.type}</small>
+                  </span>
+                  <div className="student-agenda-item__body">
+                    <strong>{event.title}</strong>
+                    <span>{event.detail}</span>
+                  </div>
+                  <Badge
+                    variant={
+                      event.type === 'EVALUACION'
+                        ? 'info'
+                        : event.type === 'TAREA'
+                          ? 'warning'
+                          : event.type === 'MATRICULA'
+                            ? 'success'
+                            : 'outline'
+                    }
+                    size="sm"
+                  >
+                    {CALENDAR_TYPE_LABELS[event.type] ?? event.type}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+            </>
+          )}
+
+          {view === 'bandeja' && (
+            <section className="glass-panel student-panel" aria-label="Bandeja académica">
+              <SectionHeader
+                compact
+                icon={<Inbox size={18} />}
+                eyebrow="Bandeja"
+                title="Comunicados, notificaciones y mensajes"
+                description="Avisos de tus cursos, novedades de tu actividad y conversaciones con tus docentes."
+                aside={
+                  <Badge variant={unreadAnnouncements + unreadNotifications + unreadMessages > 0 ? 'warning' : 'outline'} size="sm">
+                    {unreadAnnouncements + unreadNotifications + unreadMessages > 0
+                      ? `${unreadAnnouncements + unreadNotifications + unreadMessages} sin leer`
+                      : 'Todo leído'}
+                  </Badge>
+                }
+              />
+              <div className="student-inbox-tabs" role="tablist" aria-label="Bandeja del estudiante">
+                <button
+                  type="button"
+                  role="tab"
+                  id={INBOX_TAB_IDS.comunicados}
+                  aria-controls={INBOX_PANEL_IDS.comunicados}
+                  aria-selected={inboxTab === 'comunicados'}
+                  tabIndex={inboxTab === 'comunicados' ? 0 : -1}
+                  className={`student-inbox-tab${inboxTab === 'comunicados' ? ' is-active' : ''}`}
+                  onClick={() => changeInboxTab('comunicados')}
+                  onKeyDown={(event) => handleInboxTabKeyDown(event, 'comunicados')}
+                >
+                  <Megaphone size={15} /> Comunicados
+                  {announcements.length > 0 && <span>{announcements.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id={INBOX_TAB_IDS.notificaciones}
+                  aria-controls={INBOX_PANEL_IDS.notificaciones}
+                  aria-selected={inboxTab === 'notificaciones'}
+                  tabIndex={inboxTab === 'notificaciones' ? 0 : -1}
+                  className={`student-inbox-tab${inboxTab === 'notificaciones' ? ' is-active' : ''}`}
+                  onClick={() => changeInboxTab('notificaciones')}
+                  onKeyDown={(event) => handleInboxTabKeyDown(event, 'notificaciones')}
+                >
+                  <Inbox size={15} /> Notificaciones
+                  {unreadNotifications > 0 && <span>{unreadNotifications}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id={INBOX_TAB_IDS.mensajes}
+                  aria-controls={INBOX_PANEL_IDS.mensajes}
+                  aria-selected={inboxTab === 'mensajes'}
+                  tabIndex={inboxTab === 'mensajes' ? 0 : -1}
+                  className={`student-inbox-tab${inboxTab === 'mensajes' ? ' is-active' : ''}`}
+                  onClick={() => changeInboxTab('mensajes')}
+                  onKeyDown={(event) => handleInboxTabKeyDown(event, 'mensajes')}
+                >
+                  <MessageSquare size={15} /> Mensajes
+                  {conversations.reduce((sum, item) => sum + item.unreadCount, 0) > 0 && (
+                    <span>{conversations.reduce((sum, item) => sum + item.unreadCount, 0)}</span>
+                  )}
+                </button>
+              </div>
+              <div
+                id={INBOX_PANEL_IDS.comunicados}
+                role="tabpanel"
+                aria-labelledby={INBOX_TAB_IDS.comunicados}
+                hidden={inboxTab !== 'comunicados'}
+              >
+                {announcementsLoading ? (
+                  <LoadingSpinner message="Cargando comunicados..." />
+                ) : (
+                  <StudentAnnouncementsPanel
+                    announcements={announcements}
+                    onMarkRead={markAnnouncementRead}
+                    onMarkAllRead={markAllAnnouncementsRead}
+                    markingId={markingAnnouncementId}
+                    markingAll={markingAllAnnouncements}
+                  />
+                )}
+              </div>
+              <div
+                id={INBOX_PANEL_IDS.notificaciones}
+                role="tabpanel"
+                aria-labelledby={INBOX_TAB_IDS.notificaciones}
+                hidden={inboxTab !== 'notificaciones'}
+              >
+                <StudentNotificationsPanel
+                  notifications={notifications}
+                  loading={notificationsLoading}
+                  markingId={markingNotificationId}
+                  onMarkRead={markNotification}
+                  onMarkAll={markAllNotifications}
+                />
+              </div>
+              <div
+                id={INBOX_PANEL_IDS.mensajes}
+                role="tabpanel"
+                aria-labelledby={INBOX_TAB_IDS.mensajes}
+                hidden={inboxTab !== 'mensajes'}
+              >
+                <MessagesPanel
+                  conversations={conversations}
+                  selectedKey={selectedConversationKey}
+                  onSelect={(conversation) => selectStudentConversation(conversation)}
+                  messages={messages}
+                  currentRole="ESTUDIANTE"
+                  loadingConversations={conversationsLoading}
+                  loadingMessages={messagesLoading}
+                  sending={messageSending}
+                  onSend={sendStudentMessage}
+                  onSendAttachment={sendStudentAttachment}
+                  onDownloadAttachment={downloadMessageAttachment}
+                  sendingAttachment={messageAttachmentSending}
+                />
+              </div>
+            </section>
+          )}
+
+      {view === 'trabajo' && (
+      <section className="glass-panel student-panel" aria-label="Materiales y tareas de los cursos">
+        <SectionHeader
+          compact
+          icon={<BookOpen size={18} />}
+          eyebrow="Trabajo del curso"
+          title="Materiales y tareas"
+          description="Recursos publicados por tus docentes y tareas pendientes de entrega."
+          aside={
+            <Badge variant={pendingTasks > 0 ? 'warning' : 'outline'} size="sm">
+              {pendingTasks > 0
+                ? `${pendingTasks} ${pendingTasks === 1 ? 'tarea pendiente' : 'tareas pendientes'}`
+                : `${coursework.tasks.length} ${coursework.tasks.length === 1 ? 'tarea' : 'tareas'}`}
+            </Badge>
+          }
+        />
+        {courseworkLoading ? (
+          <LoadingSpinner message="Cargando materiales y tareas..." />
+        ) : (
+          <StudentCourseworkPanel
+            coursework={coursework}
+            onSubmit={openTaskSubmission}
+            onDownloadMaterial={downloadMaterialAttachment}
+            onDownloadSubmission={downloadSubmissionAttachment}
+            submittingId={taskToSubmit?.id ?? null}
+          />
+        )}
+      </section>
+      )}
+
+      {view === 'servicios' && (
+        <section className="glass-panel student-panel" aria-label="Servicios académicos">
+          <SectionHeader
+            compact
+            icon={<FileText size={18} />}
+            eyebrow="Servicios"
+            title="Trámites y gestión académica"
+            description="Constancias, solicitudes, evaluación docente y estado de cuenta."
+            aside={
+              <Badge variant={pendingRequests > 0 ? 'warning' : 'outline'} size="sm">
+                {pendingRequests > 0 ? `${pendingRequests} en revisión` : 'Al día'}
+              </Badge>
+            }
+          />
+          <StudentServicesPanel
+            requests={requests}
+            courses={data.courses}
+            loading={requestsLoading}
+            downloading={downloadingEnrollment}
+            cancelingId={cancelingRequestId}
+            onDownloadEnrollment={downloadEnrollmentCertificate}
+            onCancel={cancelStudentRequest}
+            onCreateRequest={createStudentRequest}
+            onGoToCourses={() => changeView('cursos')}
+            evaluations={teacherEvaluations}
+            evaluationsLoading={teacherEvaluationsLoading}
+            savingEvaluationSectionId={savingEvaluationSectionId}
+            onSaveEvaluation={saveTeacherEvaluation}
+            account={account}
+            accountLoading={accountLoading}
+          />
+        </section>
+      )}
+
+      {view === 'cursos' && (
       <section className="glass-panel student-panel" aria-label="Cursos del periodo">
         <SectionHeader
           compact
           icon={<BookOpen size={18} />}
-          eyebrow="Matrícula vigente"
+          eyebrow="Cursos"
           title="Cursos del periodo"
           description="Consulta el promedio, la asistencia y las evaluaciones de cada curso."
           aside={
@@ -417,8 +1467,9 @@ export const StudentPortalPage: React.FC = () => {
           </div>
         )}
       </section>
+      )}
 
-      <div className="student-insights-grid">
+      {view === 'horario' && (
         <section className="glass-panel student-panel" aria-label="Horario semanal">
           <SectionHeader
             compact
@@ -434,7 +1485,9 @@ export const StudentPortalPage: React.FC = () => {
           />
           <StudentSchedulePanel entries={scheduleEntries} />
         </section>
+      )}
 
+      {view === 'evaluaciones' && (
         <section className="glass-panel student-panel" aria-label="Evaluaciones del periodo">
           <SectionHeader
             compact
@@ -450,8 +1503,28 @@ export const StudentPortalPage: React.FC = () => {
           />
           <StudentEvaluationsPanel courses={data.courses} />
         </section>
-      </div>
+      )}
 
+      {view === 'calendario' && (
+        <section className="glass-panel student-panel" aria-label="Calendario académico">
+          <SectionHeader
+            compact
+            icon={<CalendarDays size={18} />}
+            eyebrow="Calendario"
+            title="Calendario académico"
+            description="Evaluaciones, entregas y fechas administrativas del periodo."
+            aside={
+              <Badge variant="outline" size="sm">
+                {data.periodCode ?? 'Periodo vigente'}
+              </Badge>
+            }
+          />
+          <StudentCalendarPanel events={calendarEvents} />
+        </section>
+      )}
+
+      {view === 'malla' && (
+      <div className="student-trajectory-grid">
       {data.plan && (
         <section className="glass-panel student-panel" aria-label="Malla curricular">
           <SectionHeader
@@ -476,7 +1549,12 @@ export const StudentPortalPage: React.FC = () => {
             description="Promedio de los cursos con nota registrada en cada periodo."
             aside={<Badge variant="outline" size="sm">{evolution.length} {evolution.length === 1 ? 'periodo' : 'periodos'}</Badge>}
           />
-          <div className="student-evolution" role="list">
+          <div
+            className="student-evolution"
+            role="list"
+            tabIndex={0}
+            aria-label="Evolución del promedio por periodo"
+          >
             {evolution.map((point) => (
               <div className="student-evolution__item" role="listitem" key={point.period}>
                 <span className="student-evolution__value">{point.average}</span>
@@ -495,11 +1573,15 @@ export const StudentPortalPage: React.FC = () => {
         </section>
       )}
 
+      </div>
+      )}
+
+      {view === 'historial' && (
       <section className="glass-panel student-panel" aria-label="Historial académico">
         <SectionHeader
           compact
           icon={<History size={18} />}
-          eyebrow="Trayectoria"
+          eyebrow="Registros"
           title="Historial académico"
           description="Matrículas de todos los periodos, incluidas las retiradas."
           aside={
@@ -508,6 +1590,39 @@ export const StudentPortalPage: React.FC = () => {
             </Badge>
           }
         />
+
+        {history.length > 0 && (
+          <div className="history-overview">
+            <div className="history-overview__card">
+              <span className="history-overview__icon"><CalendarDays size={17} /></span>
+              <div>
+                <strong>{historyPeriods.length}</strong>
+                <span>{historyPeriods.length === 1 ? 'periodo' : 'periodos'}</span>
+              </div>
+            </div>
+            <div className="history-overview__card">
+              <span className="history-overview__icon"><BookOpen size={17} /></span>
+              <div>
+                <strong>{history.length}</strong>
+                <span>{history.length === 1 ? 'curso' : 'cursos'}</span>
+              </div>
+            </div>
+            <div className="history-overview__card">
+              <span className="history-overview__icon"><TrendingUp size={17} /></span>
+              <div>
+                <strong>{data?.weightedAverage ?? '—'}</strong>
+                <span>promedio ponderado</span>
+              </div>
+            </div>
+            <div className="history-overview__card">
+              <span className="history-overview__icon"><Layers size={17} /></span>
+              <div>
+                <strong>{historyCredits}</strong>
+                <span>créditos registrados</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {history.length > 0 && (
           <div className="history-toolbar">
@@ -592,7 +1707,12 @@ export const StudentPortalPage: React.FC = () => {
                 </div>
 
                 <p className="table-scroll-hint">Desliza para ver más columnas →</p>
-                <div className="data-table-wrap">
+                <div
+                  className="data-table-wrap"
+                  role="region"
+                  aria-label={`Cursos del periodo ${period}`}
+                  tabIndex={0}
+                >
                   <table className="data-table data-table--stack">
                     <colgroup>
                       <col style={{ width: '25%' }} />
@@ -666,6 +1786,9 @@ export const StudentPortalPage: React.FC = () => {
           })
         )}
       </section>
+      )}
+
+      </div>
 
       {selected && (
         <Modal
@@ -680,7 +1803,178 @@ export const StudentPortalPage: React.FC = () => {
             onDownload={() => downloadConstancia(selected)}
             downloading={downloadingPdf}
             minimumGrade={data.minimumGrade ?? 12}
+            reviewRequests={reviewRequests}
+            onRequestReview={openReviewRequest}
+            onOpenRubric={(evaluationId) => {
+              const grade = selected.grades.find((item) => item.evaluationId === evaluationId);
+              void openRubric(evaluationId, grade?.evaluationName);
+            }}
           />
+        </Modal>
+      )}
+      {reviewTarget && (
+        <Modal
+          title="Solicitar revisión de nota"
+          subtitle={`${reviewTarget.evaluationName} · ${selected?.courseCode ?? ''} ${selected?.courseName ?? ''}`}
+          icon={<ClipboardCheck size={20} />}
+          maxWidth="560px"
+          isDirty={reviewReason.trim().length > 0}
+          onClose={() => setReviewTarget(null)}
+        >
+          <form className="modal-form" onSubmit={submitReviewRequest}>
+            {reviewError && (
+              <div className="form-error-banner" role="alert">
+                <AlertTriangle size={15} />
+                <span>{reviewError}</span>
+              </div>
+            )}
+            <p className="section-callout is-info" style={{ margin: 0 }}>
+              El docente revisará tu solicitud. Si la aprueba, el cambio se enviará a coordinación antes de
+              modificar la nota.
+            </p>
+            <div className="section-summary-grid">
+              <div className="section-summary-card">
+                <span>Nota registrada</span>
+                <strong>{reviewTarget.score ?? '—'}</strong>
+                <small>de {reviewTarget.maxScore} puntos</small>
+              </div>
+              <div className="section-summary-card">
+                <span>Peso</span>
+                <strong>{reviewTarget.weight}%</strong>
+                <small>Dentro del curso</small>
+              </div>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="student-review-reason">Motivo de la revisión</label>
+              <textarea
+                id="student-review-reason"
+                style={{ ...academicInputStyle, minHeight: '120px', resize: 'vertical' }}
+                value={reviewReason}
+                onChange={(event) => setReviewReason(event.target.value)}
+                maxLength={1000}
+                rows={4}
+                placeholder="Explica qué nota o criterio consideras que debe revisarse."
+                data-autofocus
+                required
+              />
+              <span className="field-hint">{reviewReason.length}/1000 caracteres</span>
+            </div>
+            <div className="modal-form-footer">
+              <Button type="button" variant="secondary" onClick={() => setReviewTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" isLoading={reviewSaving}>
+                Enviar solicitud
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {rubricOpen && (
+        <Modal
+          title="Rúbrica de evaluación"
+          subtitle={rubricEvaluationName}
+          icon={<ClipboardList size={20} />}
+          maxWidth="760px"
+          onClose={() => {
+            setRubricOpen(false);
+            setRubric(null);
+            setRubricError(null);
+          }}
+        >
+          {rubricLoading ? (
+            <LoadingSpinner message="Cargando rúbrica..." />
+          ) : rubricError ? (
+            <p className="form-error" role="alert">{rubricError}</p>
+          ) : rubric ? (
+            <>
+              <div className="section-summary-grid">
+                <div className="section-summary-card">
+                  <span>Nota final</span>
+                  <strong>{rubric.finalScore == null ? '—' : rubric.finalScore}</strong>
+                  <small>Escala 0 a 20</small>
+                </div>
+                <div className="section-summary-card">
+                  <span>Criterios</span>
+                  <strong>{rubric.criteria.length}</strong>
+                  <small>{rubric.criteria.filter((item) => item.score != null).length} puntuados</small>
+                </div>
+                <div className="section-summary-card">
+                  <span>Competencias</span>
+                  <strong>{rubric.competencies.length}</strong>
+                  <small>Evaluadas en esta rúbrica</small>
+                </div>
+              </div>
+
+              {rubric.observation && (
+                <p className="course-detail__note is-open">
+                  Observación: {rubric.observation}
+                </p>
+              )}
+
+              {rubric.criteria.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon={<ClipboardList size={22} />}
+                  title="Sin rúbrica registrada"
+                  description="El docente todavía no configuró criterios para esta evaluación."
+                />
+              ) : (
+                <ul className="grade-list">
+                  {rubric.criteria.map((criterion) => (
+                    <li className="grade-item" key={criterion.criterionId}>
+                      <div className="grade-item__info">
+                        <span className="grade-item__name">{criterion.name}</span>
+                        <span className="grade-item__meta">
+                          <span>{criterion.competency || 'Sin competencia'}</span>
+                          <span>Peso {criterion.weight}%</span>
+                        </span>
+                        {criterion.description && (
+                          <span className="grade-item__observation">{criterion.description}</span>
+                        )}
+                      </div>
+                      <div className="grade-item__score">
+                        <span className="grade-item__value">
+                          {criterion.score == null ? '—' : criterion.score}
+                        </span>
+                        <span className="grade-item__max">/ 20</span>
+                        <span className="grade-item__bar" aria-hidden="true">
+                          <span style={{ width: `${criterion.score == null ? 0 : (criterion.score / 20) * 100}%` }} />
+                        </span>
+                      </div>
+                      <div className="grade-item__status">
+                        <Badge variant={criterion.score == null ? 'outline' : 'primary'} size="sm">
+                          {criterion.score == null ? 'Pendiente' : 'Puntuado'}
+                        </Badge>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {rubric.competencies.length > 0 && (
+                <>
+                  <div className="course-detail__head">
+                    <div>
+                      <h4 className="course-detail__title">Resumen por competencia</h4>
+                      <p className="course-detail__subtitle">
+                        Promedio ponderado de los criterios de cada competencia (escala 0-20).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="section-summary-grid">
+                    {rubric.competencies.map((competency) => (
+                      <div className="section-summary-card" key={competency.competency}>
+                        <span>{competency.competency}</span>
+                        <strong>{competency.average == null ? '—' : competency.average}</strong>
+                        <small>Peso {competency.weight}%</small>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          ) : null}
         </Modal>
       )}
       {attendanceCourse && (
@@ -694,10 +1988,84 @@ export const StudentPortalPage: React.FC = () => {
           {attendanceLoading ? (
             <LoadingSpinner message="Consultando asistencia..." />
           ) : (
-            <StudentAttendancePanel records={attendanceRecords} onJustify={openJustification} />
+            <StudentAttendancePanel
+              records={attendanceRecords}
+              onJustify={openJustification}
+              onDownloadJustification={downloadJustificationAttachment}
+            />
           )}
         </Modal>
       )}
+      {taskToSubmit && (
+        <Modal
+          title={taskToSubmit.submission ? 'Actualizar entrega' : 'Entregar tarea'}
+          subtitle={`${taskToSubmit.courseCode}-${taskToSubmit.sectionCode} · ${taskToSubmit.title}`}
+          icon={<ClipboardCheck size={20} />}
+          maxWidth="580px"
+          onClose={() => setTaskToSubmit(null)}
+        >
+          <form className="modal-form" onSubmit={submitTaskSubmission}>
+            <p className="coursework-hint">
+              Fecha límite: {formatDate(taskToSubmit.dueDate)} · Puntaje máximo: {taskToSubmit.maxScore}
+            </p>
+            <div className="field">
+              <label className="field-label" htmlFor="submission-content">Contenido de la entrega</label>
+              <textarea
+                id="submission-content"
+                style={{ ...academicInputStyle, minHeight: '120px', resize: 'vertical' }}
+                value={submissionContent}
+                onChange={(event) => setSubmissionContent(event.target.value)}
+                maxLength={2000}
+                rows={5}
+                placeholder="Escribe el desarrollo, comentario o resumen de tu entrega."
+                data-autofocus
+              />
+              <span className="field-hint">{submissionContent.length}/2000 caracteres</span>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="submission-link">Enlace de respaldo (opcional)</label>
+              <input
+                id="submission-link"
+                style={academicInputStyle}
+                type="url"
+                value={submissionLink}
+                onChange={(event) => setSubmissionLink(event.target.value)}
+                maxLength={500}
+                placeholder="https://drive.google.com/..."
+              />
+              <span className="field-hint">Puedes adjuntar un enlace a Drive, OneDrive u otro repositorio.</span>
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="submission-file">Archivo adjunto (opcional)</label>
+              <input
+                id="submission-file"
+                type="file"
+                className="file-input"
+                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+                onChange={(event) => {
+                  setSubmissionFile(event.target.files?.[0] ?? null);
+                  event.target.value = '';
+                }}
+              />
+              <span className="field-hint">
+                {submissionFile ? submissionFile.name : 'PDF, Office, imagen o ZIP. Máximo 10 MB.'}
+              </span>
+            </div>
+
+            {submissionError && <p className="form-error" role="alert">{submissionError}</p>}
+
+            <div className="modal-form-footer">
+              <Button type="button" variant="secondary" onClick={() => setTaskToSubmit(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" isLoading={submissionSaving}>
+                {taskToSubmit.submission ? 'Actualizar entrega' : 'Registrar entrega'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {justifyRecord && (
         <Modal
           title="Justificar inasistencia"
@@ -721,6 +2089,23 @@ export const StudentPortalPage: React.FC = () => {
                 required
               />
               <span className="field-hint">{justifyReason.length}/500 caracteres</span>
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="justification-file">Sustento adjunto (opcional)</label>
+              <input
+                id="justification-file"
+                type="file"
+                className="file-input"
+                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                onChange={(event) => {
+                  setJustifyFile(event.target.files?.[0] ?? null);
+                  event.target.value = '';
+                }}
+              />
+              <span className="field-hint">
+                {justifyFile ? justifyFile.name : 'Puedes adjuntar un PDF o imagen de sustento. Máximo 10 MB.'}
+              </span>
             </div>
 
             {justifyError && <p className="form-error" role="alert">{justifyError}</p>}

@@ -2,14 +2,19 @@ package com.gestoracad.service.impl;
 
 import com.gestoracad.audit.AccionAuditoria;
 import com.gestoracad.dto.DtoActa;
+import com.gestoracad.dto.DtoActaPreview;
+import com.gestoracad.dto.DtoAsistencia;
+import com.gestoracad.dto.DtoEvaluacion;
 import com.gestoracad.dto.DtoPortalEstudiante;
 import com.gestoracad.dto.DtoReporteExportacion;
+import com.gestoracad.dto.DtoSeccionDocente;
 import com.gestoracad.dto.DtoUniversidad;
 import com.gestoracad.exception.ExcepcionRecursoNoEncontrado;
 import com.gestoracad.security.UtilidadesSeguridad;
 import com.gestoracad.service.ServicioAuditoria;
 import com.gestoracad.service.ServicioEvaluacionAcademica;
 import com.gestoracad.service.ServicioPortalAcademico;
+import com.gestoracad.service.ServicioPortalDocente;
 import com.gestoracad.service.ServicioReportesPdf;
 import com.gestoracad.service.ServicioUniversidad;
 import com.lowagie.text.Chunk;
@@ -35,6 +40,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Genera el acta de evaluación en PDF con cabecera institucional,
@@ -65,28 +73,46 @@ public class ServicioReportesPdfImpl implements ServicioReportesPdf {
     private final ServicioUniversidad universityService;
     private final ServicioAuditoria auditService;
     private final ServicioPortalAcademico portalService;
+    private final ServicioPortalDocente teacherPortalService;
 
     public ServicioReportesPdfImpl(ServicioEvaluacionAcademica evaluationService,
                                    ServicioUniversidad universityService,
                                    ServicioAuditoria auditService,
-                                   ServicioPortalAcademico portalService) {
+                                   ServicioPortalAcademico portalService,
+                                   ServicioPortalDocente teacherPortalService) {
         this.evaluationService = evaluationService;
         this.universityService = universityService;
         this.auditService = auditService;
         this.portalService = portalService;
+        this.teacherPortalService = teacherPortalService;
     }
 
     @Override
     @Transactional(readOnly = true)
     public DtoReporteExportacion exportarActa(Long sectionId, String clientIp, String userAgent) {
         DtoActa acta = evaluationService.getActa(sectionId);
+        return buildActaExport(acta, sectionId, "/api/v1/reports/sections/" + sectionId + "/acta.pdf",
+                clientIp, userAgent);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DtoReporteExportacion exportarActaDocente(Long sectionId, String clientIp, String userAgent) {
+        // getActa del portal docente valida que la sección pertenezca al docente autenticado.
+        DtoActa acta = teacherPortalService.getActa(sectionId);
+        return buildActaExport(acta, sectionId, "/api/v1/portal/teacher/sections/" + sectionId + "/acta.pdf",
+                clientIp, userAgent);
+    }
+
+    private DtoReporteExportacion buildActaExport(DtoActa acta, Long sectionId, String endpoint,
+                                                   String clientIp, String userAgent) {
         byte[] content = renderActa(acta);
         auditService.log(
                 UtilidadesSeguridad.getCurrentUsername(),
                 AccionAuditoria.EXPORT,
                 "REPORTES",
                 "Exportación del acta de evaluación de la sección " + acta.getCourseCode() + "-" + acta.getSectionCode(),
-                "/api/v1/reports/sections/" + sectionId + "/acta.pdf",
+                endpoint,
                 "GET",
                 clientIp,
                 "SUCCESS",
@@ -146,6 +172,339 @@ public class ServicioReportesPdfImpl implements ServicioReportesPdf {
         String filename = "reporte_avance_" + safe(student.getCode())
                 + "_" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + ".pdf";
         return new DtoReporteExportacion(filename, content);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DtoReporteExportacion exportarConstanciaMatricula(String clientIp, String userAgent) {
+        DtoPortalEstudiante student = portalService.getStudentSummary();
+        byte[] content = renderConstanciaMatricula(student);
+        auditService.log(
+                UtilidadesSeguridad.getCurrentUsername(),
+                AccionAuditoria.EXPORT,
+                "PORTALES",
+                "Constancia de matrícula del estudiante " + student.getCode(),
+                "/api/v1/portal/student/enrollment.pdf",
+                "GET",
+                clientIp,
+                "SUCCESS",
+                userAgent,
+                "tb_estudiantes",
+                null);
+        String filename = "constancia_matricula_" + safe(student.getCode())
+                + "_" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + ".pdf";
+        return new DtoReporteExportacion(filename, content);
+    }
+
+    private byte[] renderConstanciaMatricula(DtoPortalEstudiante student) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        Document document = new Document(PageSize.A4, 42, 42, 42, 56);
+        PdfWriter writer = PdfWriter.getInstance(document, output);
+        writer.setPageEvent(new PdfPageEventHelper() {
+            @Override
+            public void onEndPage(PdfWriter pdfWriter, Document pdfDocument) {
+                Phrase footer = new Phrase(
+                        "Documento generado automáticamente por el Gestor Académico Virtual · "
+                                + LocalDateTime.now().format(DATE_TIME),
+                        NOTE);
+                ColumnText.showTextAligned(pdfWriter.getDirectContent(), Element.ALIGN_CENTER,
+                        footer, PageSize.A4.getWidth() / 2, 24, 0);
+            }
+        });
+        document.open();
+
+        DtoUniversidad university = activeUniversity();
+        String institution = university != null && university.getName() != null
+                ? university.getName()
+                : "Institución académica";
+        String taxId = university != null && university.getTaxId() != null
+                ? "RUC " + university.getTaxId()
+                : "";
+
+        Paragraph brand = new Paragraph(institution, BRAND);
+        brand.setSpacingAfter(2);
+        document.add(brand);
+        Paragraph legend = new Paragraph("Sistema de Gestión Académica" + (taxId.isBlank() ? "" : " · " + taxId), SUBTITLE);
+        legend.setSpacingAfter(18);
+        document.add(legend);
+
+        Paragraph title = new Paragraph("CONSTANCIA DE MATRÍCULA", TITLE);
+        title.setSpacingAfter(6);
+        document.add(title);
+
+        String period = student.getCourses().isEmpty()
+                ? "el periodo vigente"
+                : student.getCourses().get(0).getPeriodCode();
+        Paragraph body = new Paragraph(
+                "La institución hace constar que " + value(student.getFirstName()) + " "
+                        + value(student.getLastName()) + ", identificado con el código "
+                        + value(student.getCode()) + ", se encuentra matriculado en "
+                        + value(student.getCareer()) + " durante el periodo " + value(period) + ".",
+                VALUE);
+        body.setLeading(14);
+        body.setSpacingAfter(16);
+        document.add(body);
+
+        PdfPTable meta = new PdfPTable(new float[]{1.2f, 2.2f, 1.2f, 2.2f});
+        meta.setWidthPercentage(100);
+        meta.setSpacingAfter(14);
+        addMeta(meta, "Código", value(student.getCode()));
+        addMeta(meta, "Ciclo", student.getCurrentCycle() == null ? "—" : String.valueOf(student.getCurrentCycle()));
+        addMeta(meta, "Condición", statusLabel(student.getCondition()));
+        addMeta(meta, "Facultad", value(student.getFaculty()));
+        addMeta(meta, "Créditos aprobados", student.getApprovedCredits() == null
+                ? "—" : String.valueOf(student.getApprovedCredits()));
+        addMeta(meta, "Promedio ponderado", average(student.getWeightedAverage()));
+        addMeta(meta, "Cursos matriculados", String.valueOf(student.getCourses().size()));
+        addMeta(meta, "Emitida", LocalDate.now().toString());
+        document.add(meta);
+
+        Paragraph coursesTitle = new Paragraph("CURSOS MATRICULADOS", LABEL);
+        coursesTitle.setSpacingAfter(6);
+        document.add(coursesTitle);
+
+        PdfPTable table = new PdfPTable(new float[]{1.3f, 3.2f, 1.0f, 2.4f, 1.0f, 1.3f});
+        table.setWidthPercentage(100);
+        table.setHeaderRows(1);
+        header(table, "Código");
+        header(table, "Curso");
+        header(table, "Sección");
+        header(table, "Docente");
+        header(table, "Créditos");
+        header(table, "Estado");
+        if (student.getCourses().isEmpty()) {
+            PdfPCell empty = new PdfPCell(new Phrase("Sin cursos matriculados en el periodo vigente.", TABLE_CELL));
+            empty.setColspan(6);
+            empty.setPadding(12);
+            empty.setBorderColor(BORDER);
+            empty.setHorizontalAlignment(Element.ALIGN_CENTER);
+            table.addCell(empty);
+        } else {
+            boolean alternate = false;
+            for (DtoPortalEstudiante.Curso course : student.getCourses()) {
+                cell(table, value(course.getCourseCode()), alternate, Element.ALIGN_LEFT);
+                cell(table, value(course.getCourseName()), alternate, Element.ALIGN_LEFT);
+                cell(table, value(course.getSectionCode()), alternate, Element.ALIGN_CENTER);
+                cell(table, value(course.getTeacherName()), alternate, Element.ALIGN_LEFT);
+                cell(table, String.valueOf(course.getCredits()), alternate, Element.ALIGN_CENTER);
+                cell(table, statusLabel(course.getStatus()), alternate, Element.ALIGN_CENTER);
+                alternate = !alternate;
+            }
+        }
+        document.add(table);
+
+        Paragraph note = new Paragraph(
+                "La presente constancia se expide a solicitud del interesado para los fines que estime convenientes. "
+                        + "La información corresponde al periodo " + value(period) + ".",
+                NOTE);
+        note.setSpacingBefore(12);
+        document.add(note);
+
+        PdfPTable signature = new PdfPTable(1);
+        signature.setWidthPercentage(45);
+        signature.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        signature.setSpacingBefore(44);
+        signature(signature, "Secretaría Académica");
+        document.add(signature);
+
+        document.close();
+        return output.toByteArray();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DtoReporteExportacion exportarReporteSeccion(Long sectionId, String clientIp, String userAgent) {
+        DtoSeccionDocente section = teacherPortalService.getSection(sectionId);
+        DtoActaPreview preview = portalService.getTeacherActaPreview(sectionId);
+        DtoActa acta = teacherPortalService.getActa(sectionId);
+        List<DtoEvaluacion> evaluations = teacherPortalService.getEvaluations(sectionId);
+        List<DtoAsistencia> attendance = teacherPortalService.getAttendanceHistory(sectionId);
+
+        byte[] content = renderReporteSeccion(section, preview, acta, evaluations, attendance);
+        auditService.log(
+                UtilidadesSeguridad.getCurrentUsername(),
+                AccionAuditoria.EXPORT,
+                "REPORTES",
+                "Exportación del reporte de la sección " + section.getCourseCode() + "-" + section.getSectionCode(),
+                "/api/v1/portal/teacher/sections/" + sectionId + "/report.pdf",
+                "GET",
+                clientIp,
+                "SUCCESS",
+                userAgent,
+                "tb_secciones",
+                sectionId);
+        String filename = "reporte_seccion_" + safe(section.getCourseCode()) + "-" + safe(section.getSectionCode())
+                + "_" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + ".pdf";
+        return new DtoReporteExportacion(filename, content);
+    }
+
+    private byte[] renderReporteSeccion(DtoSeccionDocente section,
+                                        DtoActaPreview preview,
+                                        DtoActa acta,
+                                        List<DtoEvaluacion> evaluations,
+                                        List<DtoAsistencia> attendance) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        Document document = new Document(PageSize.A4, 42, 42, 42, 56);
+        PdfWriter writer = PdfWriter.getInstance(document, output);
+        writer.setPageEvent(new PdfPageEventHelper() {
+            @Override
+            public void onEndPage(PdfWriter pdfWriter, Document pdfDocument) {
+                Phrase footer = new Phrase(
+                        "Reporte de sección generado por el Gestor Académico Virtual · "
+                                + LocalDateTime.now().format(DATE_TIME),
+                        NOTE);
+                ColumnText.showTextAligned(pdfWriter.getDirectContent(), Element.ALIGN_CENTER,
+                        footer, PageSize.A4.getWidth() / 2, 24, 0);
+            }
+        });
+        document.open();
+
+        DtoUniversidad university = activeUniversity();
+        String institution = university != null && university.getName() != null
+                ? university.getName()
+                : "Institución académica";
+        String taxId = university != null && university.getTaxId() != null
+                ? "RUC " + university.getTaxId()
+                : "";
+
+        Paragraph brand = new Paragraph(institution, BRAND);
+        brand.setSpacingAfter(2);
+        document.add(brand);
+        Paragraph legend = new Paragraph("Sistema de Gestión Académica" + (taxId.isBlank() ? "" : " · " + taxId), SUBTITLE);
+        legend.setSpacingAfter(14);
+        document.add(legend);
+
+        Paragraph title = new Paragraph("REPORTE DE SECCIÓN", TITLE);
+        title.setSpacingAfter(2);
+        document.add(title);
+        Paragraph subtitle = new Paragraph(
+                "Sección " + value(section.getSectionCode()) + " · " + value(section.getCourseCode())
+                        + " · " + value(section.getCourseName()),
+                SUBTITLE);
+        subtitle.setSpacingAfter(14);
+        document.add(subtitle);
+
+        PdfPTable meta = new PdfPTable(new float[]{1.3f, 1.8f, 1.3f, 1.8f});
+        meta.setWidthPercentage(100);
+        meta.setSpacingAfter(14);
+        addMeta(meta, "Periodo", value(section.getPeriodCode()));
+        addMeta(meta, "Horario", value(section.getSchedule()));
+        addMeta(meta, "Acta", statusLabel(acta.getStatus()));
+        addMeta(meta, "Estudiantes", String.valueOf(preview.getStudents().size()));
+        addMeta(meta, "Evaluaciones", String.valueOf(evaluations.size()));
+        addMeta(meta, "Peso acumulado", weight(preview.getTotalWeight()));
+        addMeta(meta, "Nota mínima", average(preview.getMinimumGrade()));
+        addMeta(meta, "Generado", LocalDateTime.now().format(DATE_TIME));
+        document.add(meta);
+
+        Paragraph evaluationsTitle = new Paragraph("EVALUACIONES DE LA SECCIÓN", LABEL);
+        evaluationsTitle.setSpacingAfter(6);
+        document.add(evaluationsTitle);
+
+        PdfPTable evaluationTable = new PdfPTable(new float[]{3.2f, 1.4f, 1.2f, 1.5f, 1.2f});
+        evaluationTable.setWidthPercentage(100);
+        evaluationTable.setHeaderRows(1);
+        header(evaluationTable, "Evaluación");
+        header(evaluationTable, "Tipo");
+        header(evaluationTable, "Peso");
+        header(evaluationTable, "Fecha");
+        header(evaluationTable, "Nota máx.");
+        if (evaluations.isEmpty()) {
+            PdfPCell empty = new PdfPCell(new Phrase("Sin evaluaciones registradas.", TABLE_CELL));
+            empty.setColspan(5);
+            empty.setPadding(10);
+            empty.setBorderColor(BORDER);
+            empty.setHorizontalAlignment(Element.ALIGN_CENTER);
+            evaluationTable.addCell(empty);
+        } else {
+            boolean alternate = false;
+            for (DtoEvaluacion evaluation : evaluations) {
+                cell(evaluationTable, value(evaluation.getName()), alternate, Element.ALIGN_LEFT);
+                cell(evaluationTable, typeLabel(evaluation.getType()), alternate, Element.ALIGN_LEFT);
+                cell(evaluationTable, weight(evaluation.getWeight()), alternate, Element.ALIGN_CENTER);
+                cell(evaluationTable, evaluation.getDate() == null ? "—" : evaluation.getDate().toString(),
+                        alternate, Element.ALIGN_CENTER);
+                cell(evaluationTable, average(evaluation.getMaxScore()), alternate, Element.ALIGN_CENTER);
+                alternate = !alternate;
+            }
+        }
+        evaluationTable.setSpacingAfter(16);
+        document.add(evaluationTable);
+
+        Paragraph studentsTitle = new Paragraph("RESUMEN DE ESTUDIANTES", LABEL);
+        studentsTitle.setSpacingAfter(6);
+        document.add(studentsTitle);
+
+        Map<Long, int[]> totals = new HashMap<>();
+        for (DtoAsistencia record : attendance) {
+            if (record.getStudentId() == null || record.getStatus() == null) continue;
+            int[] counts = totals.computeIfAbsent(record.getStudentId(), key -> new int[4]);
+            counts[0]++;
+            switch (record.getStatus().toUpperCase()) {
+                case "JUSTIFICADO" -> counts[2]++;
+                case "TARDANZA" -> counts[3]++;
+                default -> counts[1]++;
+            }
+        }
+
+        PdfPTable table = new PdfPTable(new float[]{1.2f, 3.1f, 1.2f, 1.2f, 1.3f, 1.4f});
+        table.setWidthPercentage(100);
+        table.setHeaderRows(1);
+        header(table, "Código");
+        header(table, "Estudiante");
+        header(table, "Calificadas");
+        header(table, "Promedio");
+        header(table, "Asistencia");
+        header(table, "Condición");
+        if (preview.getStudents().isEmpty()) {
+            PdfPCell empty = new PdfPCell(new Phrase("Sin estudiantes matriculados.", TABLE_CELL));
+            empty.setColspan(6);
+            empty.setPadding(12);
+            empty.setBorderColor(BORDER);
+            empty.setHorizontalAlignment(Element.ALIGN_CENTER);
+            table.addCell(empty);
+        } else {
+            boolean alternate = false;
+            for (DtoActaPreview.Student student : preview.getStudents()) {
+                int[] counts = totals.get(student.getStudentId());
+                String attendanceValue = "—";
+                if (counts != null && counts[0] > 0) {
+                    int attended = counts[1] + counts[2] + counts[3];
+                    attendanceValue = Math.round((attended * 100f) / counts[0]) + "%";
+                }
+                String condition;
+                if (student.getAverage() == null) {
+                    condition = "Sin notas";
+                } else if (!preview.isComplete()) {
+                    condition = "Preliminar";
+                } else if (Boolean.TRUE.equals(student.getApproved())) {
+                    condition = "Aprobado";
+                } else {
+                    condition = "Desaprobado";
+                }
+                cell(table, value(student.getStudentCode()), alternate, Element.ALIGN_LEFT);
+                cell(table, value(student.getStudentName()), alternate, Element.ALIGN_LEFT);
+                cell(table, student.getGradedCount() + "/" + evaluations.size(), alternate, Element.ALIGN_CENTER);
+                cell(table, average(student.getAverage()), alternate, Element.ALIGN_CENTER);
+                cell(table, attendanceValue, alternate, Element.ALIGN_CENTER);
+                cell(table, condition, alternate, Element.ALIGN_CENTER);
+                alternate = !alternate;
+            }
+        }
+        document.add(table);
+
+        Paragraph note = new Paragraph(
+                "El promedio se calcula con las evaluaciones ponderadas de la sección. "
+                        + "La asistencia considera presentes, tardanzas y justificaciones. "
+                        + (preview.isComplete()
+                        ? "El peso acumulado alcanza el 100 %."
+                        : "El acta aún es preliminar: el peso acumulado es " + weight(preview.getTotalWeight()) + "."),
+                NOTE);
+        note.setSpacingBefore(10);
+        document.add(note);
+
+        document.close();
+        return output.toByteArray();
     }
 
     private byte[] renderReporteAvance(DtoPortalEstudiante student) {
@@ -587,6 +946,13 @@ public class ServicioReportesPdfImpl implements ServicioReportesPdf {
             case "PENDIENTE" -> "Pendiente";
             case "ABIERTA" -> "Abierta";
             case "CERRADA" -> "Cerrada";
+            case "MATRICULADO" -> "Matriculado";
+            case "RETIRADO" -> "Retirado";
+            case "REGULAR" -> "Regular";
+            case "OBSERVADO" -> "Observado";
+            case "INGRESANTE" -> "Ingresante";
+            case "TERCIO_SUPERIOR" -> "Tercio superior";
+            case "QUINTO_SUPERIOR" -> "Quinto superior";
             default -> status;
         };
     }

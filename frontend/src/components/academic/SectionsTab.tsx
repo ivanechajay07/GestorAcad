@@ -1,11 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Select } from '../ui/Select';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import {
+  DataTable,
+  type ActiveFilterChip,
+  type DataTableColumn,
+  type DataTableSort,
+} from '../ui/DataTable';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
-import { EmptyState } from '../ui/EmptyState';
 import { SectionHeader } from '../ui/SectionHeader';
 import { FormSummary } from '../ui/FormSummary';
+import { Toolbar } from '../ui/Toolbar';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -32,6 +38,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   UserRound,
   Users,
@@ -65,6 +72,10 @@ export const SectionsTab: React.FC = () => {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<SectionDto>(emptySection());
+  const [formSnapshot, setFormSnapshot] = useState('');
+  const [sectionQuery, setSectionQuery] = useState('');
+  const [periodFilter, setPeriodFilter] = useState<string>('ALL');
+  const [sectionSort, setSectionSort] = useState<DataTableSort | null>({ key: 'course', direction: 'asc' });
   const [scheduleSection, setScheduleSection] = useState<SectionDto | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -98,7 +109,9 @@ export const SectionsTab: React.FC = () => {
 
   const openModal = (section?: SectionDto) => {
     setFormError(null);
-    setForm(section ? { ...section } : emptySection());
+    const next = section ? { ...section } : emptySection();
+    setForm(next);
+    setFormSnapshot(JSON.stringify(next));
     setModalOpen(true);
   };
 
@@ -144,6 +157,64 @@ export const SectionsTab: React.FC = () => {
     }
   };
 
+  const sectionPeriodOptions = useMemo(
+    () => Array.from(new Set(sections.map((s) => s.periodCode).filter(Boolean) as string[])).sort((a, b) => b.localeCompare(a, 'es')),
+    [sections],
+  );
+
+  const visibleSections = useMemo(() => {
+    const term = sectionQuery.trim().toLocaleLowerCase();
+    const list = sections.filter((section) => {
+      if (periodFilter !== 'ALL' && section.periodCode !== periodFilter) return false;
+      if (!term) return true;
+      return `${section.periodCode ?? ''} ${section.courseCode ?? ''} ${section.courseName ?? ''} ${section.code} ${section.teacherName ?? ''}`
+        .toLocaleLowerCase()
+        .includes(term);
+    });
+    const activeSort = sectionSort ?? { key: 'course', direction: 'asc' };
+    const factor = activeSort.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (activeSort.key) {
+        case 'periodCode':
+          return (a.periodCode ?? '').localeCompare(b.periodCode ?? '', 'es') * factor;
+        case 'code':
+          return a.code.localeCompare(b.code, 'es') * factor;
+        case 'teacherName':
+          return (a.teacherName ?? '').localeCompare(b.teacherName ?? '', 'es') * factor;
+        case 'capacity':
+          return ((a.enrolledCount ?? 0) - (b.enrolledCount ?? 0)) * factor;
+        case 'active':
+          return ((a.active === false ? 0 : 1) - (b.active === false ? 0 : 1)) * factor;
+        case 'course':
+        default:
+          return (`${a.courseCode ?? ''} ${a.courseName ?? ''}`).localeCompare(`${b.courseCode ?? ''} ${b.courseName ?? ''}`, 'es') * factor;
+      }
+    });
+  }, [sections, sectionQuery, periodFilter, sectionSort]);
+
+  const activeFilters = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    if (sectionQuery.trim()) {
+      chips.push({
+        key: 'query',
+        label: 'Búsqueda',
+        value: sectionQuery.trim(),
+        onRemove: () => setSectionQuery(''),
+      });
+    }
+    if (periodFilter !== 'ALL') {
+      chips.push({
+        key: 'period',
+        label: 'Periodo',
+        value: periodFilter,
+        onRemove: () => setPeriodFilter('ALL'),
+      });
+    }
+    return chips;
+  }, [sectionQuery, periodFilter]);
+
+  const modalDirty = modalOpen && JSON.stringify(form) !== formSnapshot;
+
   if (loading) {
     return <LoadingSpinner message="Consultando secciones..." />;
   }
@@ -154,7 +225,7 @@ export const SectionsTab: React.FC = () => {
         compact
         icon={<Grid3X3 size={18} />}
         eyebrow="Oferta académica"
-        title={`Secciones (${sections.length})`}
+        title={`Secciones (${visibleSections.length})`}
         description="Periodo, curso, docente, cupo y horario por sección."
         aside={
           <>
@@ -164,76 +235,156 @@ export const SectionsTab: React.FC = () => {
         }
       />
 
-      <div className="data-table-wrap">
-        <table className="data-table data-table--stack">
-          <colgroup>
-          <col style={{ width: '8%' }} />
-          <col style={{ width: '18%' }} />
-          <col style={{ width: '8%' }} />
-          <col style={{ width: '17%' }} />
-          <col style={{ width: '7%' }} />
-          <col style={{ width: '19%' }} />
-          <col style={{ width: '8%' }} />
-          <col style={{ width: '15%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Periodo</th>
-              <th>Curso</th>
-              <th>Sección</th>
-              <th>Docente</th>
-              <th>Cupo</th>
-              <th>Horario</th>
-              <th>Estado</th>
-              <th style={{ textAlign: 'center' }}>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sections.map((section) => (
-              <tr key={section.id}>
-                <td className="cell-mono">{section.periodCode}</td>
-                <td><span className="cell-mono">{section.courseCode}</span> · {section.courseName}</td>
-                <td>{section.code}</td>
-                <td>{section.teacherName ?? 'Sin asignar'}</td>
-                <td className="cell-nowrap">{section.enrolledCount ?? 0} / {section.capacity}</td>
-                <td className="cell-nowrap">{section.schedule || '—'}</td>
-                <td><Badge variant={section.active === false ? 'danger' : 'success'} size="sm" dot>{section.active === false ? 'Inactiva' : 'Activa'}</Badge></td>
-                <td className="cell-nowrap">
-                  <div className="action-group" style={{ justifyContent: 'center' }}>
-                    {canEdit && (
-                      <button type="button" className="action-btn primary" title="Horario" aria-label={`Horario de ${section.code}`} onClick={() => setScheduleSection(section)}>
-                        <CalendarClock size={15} />
-                      </button>
-                    )}
-                    {canEdit && (
-                      <button type="button" className="action-btn primary" title="Editar" aria-label={`Editar ${section.code}`} onClick={() => openModal(section)}>
-                        <Pencil size={15} />
-                      </button>
-                    )}
-                    {canDelete && section.active !== false && (
-                      <button type="button" className="action-btn danger" title="Desactivar" aria-label={`Desactivar ${section.code}`} onClick={() => handleDelete(section)}>
-                        <Trash2 size={15} />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {sections.length === 0 && (
-              <tr>
-              <td colSpan={8}>
-                <EmptyState
-                          compact
-                  icon={<Grid3X3 size={22} />}
-                  title="Sin secciones registradas"
-                  description="Crea la primera sección para asignar docentes, horarios y cupos."
-                />
-              </td>
-            </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <Toolbar>
+        <div className="search-box">
+          <Search size={15} color="var(--text-muted)" aria-hidden="true" />
+          <input
+            type="search"
+            value={sectionQuery}
+            onChange={(e) => setSectionQuery(e.target.value)}
+            placeholder="Buscar curso, sección o docente..."
+            aria-label="Buscar secciones"
+          />
+        </div>
+        <Select
+          style={{ ...academicInputStyle, width: 'auto' }}
+          aria-label="Filtrar secciones por periodo"
+          value={periodFilter}
+          onChange={(e) => setPeriodFilter(e.target.value)}
+        >
+          <option value="ALL">Todos los periodos</option>
+          {sectionPeriodOptions.map((code) => (
+            <option key={code} value={code}>{code}</option>
+          ))}
+        </Select>
+        {(sectionQuery || periodFilter !== 'ALL') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSectionQuery('');
+              setPeriodFilter('ALL');
+            }}
+          >
+            Limpiar filtros
+          </Button>
+        )}
+      </Toolbar>
+
+      <DataTable
+        rows={visibleSections}
+        rowKey={(section) => section.id ?? `${section.courseId}-${section.code}`}
+        sort={sectionSort}
+        onSortChange={setSectionSort}
+        onRowClick={canEdit ? (section) => openModal(section) : undefined}
+        activeFilters={activeFilters}
+        onClearAllFilters={() => {
+          setSectionQuery('');
+          setPeriodFilter('ALL');
+        }}
+        emptyIcon={<Grid3X3 size={22} />}
+        emptyTitle={sections.length === 0 ? 'Sin secciones registradas' : 'Sin secciones con esos filtros'}
+        emptyDescription={
+          sections.length === 0
+            ? 'Crea la primera sección para asignar docentes, horarios y cupos.'
+            : 'Ajusta el periodo o término de búsqueda.'
+        }
+        emptyAction={
+          activeFilters.length > 0 ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setSectionQuery('');
+                setPeriodFilter('ALL');
+              }}
+            >
+              Limpiar filtros
+            </Button>
+          ) : undefined
+        }
+        columns={[
+          {
+            key: 'periodCode',
+            label: 'Periodo',
+            sortable: true,
+            sortBy: 'periodCode',
+            className: 'cell-mono',
+            render: (section) => section.periodCode,
+          },
+          {
+            key: 'course',
+            label: 'Curso',
+            sortable: true,
+            sortBy: 'course',
+            render: (section) => <><span className="cell-mono">{section.courseCode}</span> · {section.courseName}</>,
+          },
+          {
+            key: 'code',
+            label: 'Sección',
+            sortable: true,
+            sortBy: 'code',
+            render: (section) => section.code,
+          },
+          {
+            key: 'teacherName',
+            label: 'Docente',
+            sortable: true,
+            sortBy: 'teacherName',
+            render: (section) => section.teacherName ?? 'Sin asignar',
+          },
+          {
+            key: 'capacity',
+            label: 'Cupo',
+            sortable: true,
+            sortBy: 'capacity',
+            className: 'cell-nowrap',
+            render: (section) => `${section.enrolledCount ?? 0} / ${section.capacity}`,
+          },
+          {
+            key: 'schedule',
+            label: 'Horario',
+            className: 'cell-nowrap',
+            render: (section) => section.schedule || '—',
+          },
+          {
+            key: 'active',
+            label: 'Estado',
+            sortable: true,
+            sortBy: 'active',
+            render: (section) => (
+              <Badge variant={section.active === false ? 'danger' : 'success'} size="sm" dot>
+                {section.active === false ? 'Inactiva' : 'Activa'}
+              </Badge>
+            ),
+          },
+          {
+            key: 'actions',
+            label: 'Acciones',
+            align: 'center',
+            className: 'cell-nowrap',
+            render: (section) => (
+              <div className="action-group" style={{ justifyContent: 'center' }}>
+                {canEdit && (
+                  <button type="button" className="action-btn primary" title="Horario" aria-label={`Horario de ${section.code}`} onClick={() => setScheduleSection(section)}>
+                    <CalendarClock size={15} />
+                  </button>
+                )}
+                {canEdit && (
+                  <button type="button" className="action-btn primary" title="Editar" aria-label={`Editar ${section.code}`} onClick={() => openModal(section)}>
+                    <Pencil size={15} />
+                  </button>
+                )}
+                {canDelete && section.active !== false && (
+                  <button type="button" className="action-btn danger" title="Desactivar" aria-label={`Desactivar ${section.code}`} onClick={() => handleDelete(section)}>
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ] satisfies DataTableColumn<SectionDto>[]}
+      />
 
       {modalOpen && (
         <AcademicModal
@@ -241,6 +392,7 @@ export const SectionsTab: React.FC = () => {
           subtitle="Oferta académica por periodo, curso y docente."
           icon={<Grid3X3 size={20} color="var(--accent-cyan)" />}
           maxWidth="720px"
+          isDirty={modalDirty}
           onClose={() => setModalOpen(false)}
         >
           <AcademicFormError message={formError} />
@@ -260,7 +412,7 @@ export const SectionsTab: React.FC = () => {
             />
             <div className="form-section">Oferta académica</div>
             <div className="modal-field-grid">
-              <AcademicField label="Periodo" icon={<CalendarDays size={13} />}>
+              <AcademicField label="Periodo" icon={<CalendarDays size={13} />} required valid={Boolean(form.periodId)}>
                 <Select style={academicInputStyle} required value={form.periodId || ''} onChange={(e) => setForm({ ...form, periodId: Number(e.target.value) })}>
                   <option value="">— Seleccione —</option>
                   {periods.filter((p) => p.active !== false || p.id === form.periodId).map((p) => (
@@ -268,7 +420,7 @@ export const SectionsTab: React.FC = () => {
                   ))}
                 </Select>
               </AcademicField>
-              <AcademicField label="Curso" icon={<BookOpen size={13} />}>
+              <AcademicField label="Curso" icon={<BookOpen size={13} />} required valid={Boolean(form.courseId)}>
                 <Select style={academicInputStyle} required value={form.courseId || ''} onChange={(e) => setForm({ ...form, courseId: Number(e.target.value) })}>
                   <option value="">— Seleccione —</option>
                   {courses.filter((c) => c.active !== false || c.id === form.courseId).map((c) => (
@@ -276,7 +428,7 @@ export const SectionsTab: React.FC = () => {
                   ))}
                 </Select>
               </AcademicField>
-              <AcademicField label="Docente" icon={<UserRound size={13} />}>
+              <AcademicField label="Docente" icon={<UserRound size={13} />} optional valid={Boolean(form.teacherId)}>
                 <Select style={academicInputStyle} value={form.teacherId ?? ''} onChange={(e) => setForm({ ...form, teacherId: e.target.value ? Number(e.target.value) : undefined })}>
                   <option value="">— Sin asignar —</option>
                   {teachers.map((t) => (
@@ -284,20 +436,20 @@ export const SectionsTab: React.FC = () => {
                   ))}
                 </Select>
               </AcademicField>
-              <AcademicField label="Código de sección" icon={<Hash size={13} />}>
+              <AcademicField label="Código de sección" icon={<Hash size={13} />} required valid={form.code.trim().length > 0}>
                 <input style={academicInputStyle} required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="Ej. A" />
               </AcademicField>
             </div>
 
             <div className="form-section">Capacidad y modalidad</div>
             <div className="modal-field-grid">
-              <AcademicField label="Capacidad" icon={<Users size={13} />}>
+              <AcademicField label="Capacidad" icon={<Users size={13} />} required valid={form.capacity >= 1 && form.capacity <= 200}>
                 <input style={academicInputStyle} type="number" min={1} max={200} required value={form.capacity} onChange={(e) => setForm({ ...form, capacity: Number(e.target.value) })} placeholder="Ej. 30" />
               </AcademicField>
-              <AcademicField label="Turno" icon={<Clock size={13} />}>
+              <AcademicField label="Turno" icon={<Clock size={13} />} optional valid={Boolean(form.shift?.trim())}>
                 <input style={academicInputStyle} value={form.shift ?? ''} onChange={(e) => setForm({ ...form, shift: e.target.value })} placeholder="Ej. MAÑANA" />
               </AcademicField>
-              <AcademicField label="Aula" icon={<DoorOpen size={13} />}>
+              <AcademicField label="Aula" icon={<DoorOpen size={13} />} optional valid={Boolean(form.classroom?.trim())}>
                 <input style={academicInputStyle} value={form.classroom ?? ''} onChange={(e) => setForm({ ...form, classroom: e.target.value })} placeholder="Ej. Aula 204" />
               </AcademicField>
             </div>

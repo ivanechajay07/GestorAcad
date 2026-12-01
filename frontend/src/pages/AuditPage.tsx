@@ -200,6 +200,11 @@ export const AuditPage: React.FC = () => {
         dias={summaryDias}
         onSelectDias={setSummaryDias}
         onReload={refreshAll}
+        selectedAction={actionFilter}
+        onSelectAction={(nextAction) => {
+          setActionFilter((current) => (current === nextAction ? 'ALL' : nextAction));
+          setPage(1);
+        }}
       />
 
       <Toolbar
