@@ -57,6 +57,7 @@ import { rubricService } from '../services/rubricService';
 import type { RubricNoteDto } from '../services/rubricService';
 import { academicInputStyle } from '../components/academic/AcademicUi';
 import { getApiErrorMessage, getApiErrorStatus } from '../utils/apiErrors';
+import { todayLocalIso } from '../utils/date';
 import { STUDENT_VIEW_TITLES } from '../utils/pageTitles';
 import type { PortalAnnouncementDto, PortalAttendanceDto, PortalCourseworkDto, PortalCourseDto, PortalGradeDto, PortalTaskDto, StudentAccountDto, StudentPortalDto, TeacherEvaluationDto, TeacherEvaluationPayload } from '../services/portalService';
 import type { RequestPayload, StudentRequestDto } from '../services/requestService';
@@ -396,7 +397,7 @@ export const StudentPortalPage: React.FC = () => {
       .slice(0, 4),
     [coursework.tasks]
   );
-  const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayISO = useMemo(() => todayLocalIso(), []);
   const upcomingEvents = useMemo(
     () => calendarEvents.filter((event) => event.date >= todayISO).slice(0, 5),
     [calendarEvents, todayISO]
@@ -686,13 +687,14 @@ export const StudentPortalPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (inboxTab !== 'mensajes') return;
+    // Se cargan al iniciar para que la pestaña Mensajes y el contador de la
+    // bandeja muestren datos reales aunque el usuario aún no entre a la pestaña.
     setConversationsLoading(true);
     messagingService.getStudentConversations()
       .then((response) => setConversations(response.data))
       .catch(() => toast.error('No se pudieron cargar los mensajes.'))
       .finally(() => setConversationsLoading(false));
-  }, [inboxTab, toast]);
+  }, [toast]);
 
   useEffect(() => {
     if (inboxTab !== 'mensajes') return;
@@ -930,7 +932,15 @@ export const StudentPortalPage: React.FC = () => {
           <>
             <Badge variant="outline" size="sm">{data.code}</Badge>
             <Badge variant="outline" size="sm">Ciclo {data.currentCycle}</Badge>
-            <Badge variant={data.condition === 'REGULAR' ? 'success' : 'warning'} size="sm" dot>
+            <Badge
+              variant={
+                ['REGULAR', 'TERCIO_SUPERIOR', 'QUINTO_SUPERIOR', 'INGRESANTE'].includes(data.condition ?? '')
+                  ? 'success'
+                  : data.condition === 'OBSERVADO' ? 'warning' : 'outline'
+              }
+              size="sm"
+              dot
+            >
               {conditionLabel(data.condition)}
             </Badge>
           </>

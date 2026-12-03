@@ -6,6 +6,7 @@ import com.gestoracad.dto.DtoMensajeAsistente;
 import com.gestoracad.dto.DtoRespuestaAsistente;
 import com.gestoracad.service.ServicioAsistenteGpt;
 import com.gestoracad.service.ServicioConocimiento;
+import com.gestoracad.service.ServicioContextoAsistente;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -48,6 +49,7 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
             """;
 
     private final ServicioConocimiento localService;
+    private final ServicioContextoAsistente contextService;
     private final RestClient restClient;
     private final String configuredMode;
     private final String apiKey;
@@ -57,6 +59,7 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
 
     public ServicioAsistenteGptImpl(
             ServicioConocimiento localService,
+            ServicioContextoAsistente contextService,
             RestClient.Builder restClientBuilder,
             @Value("${assistant.mode:local}") String configuredMode,
             @Value("${openai.api-key:}") String apiKey,
@@ -65,6 +68,7 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
             @Value("${assistant.max-tokens:800}") int maxTokens,
             @Value("${assistant.temperature:0.2}") double temperature) {
         this.localService = localService;
+        this.contextService = contextService;
         this.restClient = restClientBuilder.baseUrl(baseUrl).build();
         this.configuredMode = configuredMode;
         this.apiKey = apiKey;
@@ -75,6 +79,12 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
 
     @Override
     public DtoRespuestaAsistente chat(String question, List<DtoMensajeAsistente> history) {
+        // Primero responde con datos reales y acotados al portal del usuario.
+        DtoRespuestaAsistente contextual = contextService.answer(question).orElse(null);
+        if (contextual != null) {
+            return contextual;
+        }
+
         List<DtoMensajeAsistente> conversation = sanitizeHistory(history);
         DtoRespuestaAsistente local = localService.ask(question);
 
@@ -82,8 +92,11 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
             return local;
         }
 
+        String liveContext = contextService.describeLiveContext();
+        boolean hasLiveContext = liveContext != null && !liveContext.isBlank();
         boolean hasSources = hasSources(local);
-        if (!isGptEnabled() || (!hasSources && conversation.isEmpty())) {
+        boolean hasContext = hasSources || hasLiveContext;
+        if (!isGptEnabled() || (!hasContext && conversation.isEmpty())) {
             return local;
         }
 
@@ -92,7 +105,7 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
                     .uri("/chat/completions")
                     .header("Authorization", "Bearer " + apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(buildRequest(local, question, conversation))
+                    .body(buildRequest(local, question, conversation, liveContext))
                     .retrieve()
                     .body(JsonNode.class);
 
@@ -106,7 +119,7 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
 
             DtoRespuestaAsistente result = new DtoRespuestaAsistente();
             result.setAnswer(answer.trim());
-            result.setMode(hasSources ? "RAG" : "GPT");
+            result.setMode(hasContext ? "RAG" : "GPT");
             result.setSources(hasSources ? local.getSources() : List.of());
             return result;
         } catch (RuntimeException exception) {
@@ -172,7 +185,8 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
     }
 
     private Map<String, Object> buildRequest(DtoRespuestaAsistente local, String question,
-                                             List<DtoMensajeAsistente> conversation) {
+                                             List<DtoMensajeAsistente> conversation,
+                                             String liveContext) {
         List<Map<String, String>> messages = new ArrayList<>();
         messages.add(Map.of("role", "system", "content", SYSTEM_PROMPT));
 
@@ -184,7 +198,10 @@ public class ServicioAsistenteGptImpl implements ServicioAsistenteGpt {
                 ? local.getSources().stream()
                         .map(source -> "[" + source.getName() + "] " + source.getSnippet())
                         .collect(Collectors.joining("\n\n"))
-                : "(No hay fuentes locales para esta consulta.)";
+                : "(No hay fuentes documentales para esta consulta.)";
+        if (liveContext != null && !liveContext.isBlank()) {
+            context = context + "\n\nDATOS VIVOS DEL PORTAL DEL USUARIO:\n" + liveContext;
+        }
         messages.add(Map.of("role", "user", "content",
                 "CONTEXTO:\n" + context + "\n\nPREGUNTA:\n" + question));
 

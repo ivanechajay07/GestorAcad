@@ -18,6 +18,8 @@ import com.gestoracad.repository.RepositorioPeriodoAcademico;
 import com.gestoracad.repository.RepositorioSeccion;
 import com.gestoracad.security.UtilidadesSeguridad;
 import com.gestoracad.service.ServicioAuditoria;
+import com.gestoracad.service.ServicioElegibilidadDocente;
+import com.gestoracad.service.ServicioHorarioSeccion;
 import com.gestoracad.service.ServicioSeccion;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +49,8 @@ public class ServicioSeccionImpl implements ServicioSeccion {
     private final RepositorioAsignacionDocente assignmentRepository;
     private final MapeadorSeccion sectionMapper;
     private final ServicioAuditoria auditService;
+    private final ServicioElegibilidadDocente eligibilityService;
+    private final ServicioHorarioSeccion scheduleService;
 
     public ServicioSeccionImpl(RepositorioSeccion sectionRepository,
                                RepositorioPeriodoAcademico periodRepository,
@@ -55,7 +59,9 @@ public class ServicioSeccionImpl implements ServicioSeccion {
                                RepositorioMatricula enrollmentRepository,
                                RepositorioAsignacionDocente assignmentRepository,
                                MapeadorSeccion sectionMapper,
-                               ServicioAuditoria auditService) {
+                               ServicioAuditoria auditService,
+                               ServicioElegibilidadDocente eligibilityService,
+                               ServicioHorarioSeccion scheduleService) {
         this.sectionRepository = sectionRepository;
         this.periodRepository = periodRepository;
         this.courseRepository = courseRepository;
@@ -64,6 +70,8 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         this.assignmentRepository = assignmentRepository;
         this.sectionMapper = sectionMapper;
         this.auditService = auditService;
+        this.eligibilityService = eligibilityService;
+        this.scheduleService = scheduleService;
     }
 
     @Override
@@ -89,6 +97,9 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         PeriodoAcademico period = resolvePeriod(dto.getPeriodId());
         Curso course = resolveCourse(dto.getCourseId());
         Docente teacher = resolveTeacher(dto.getTeacherId());
+        if (teacher != null) {
+            eligibilityService.validarAsignacion(teacher, course);
+        }
         String code = normalizeCode(dto.getCode());
         ensureUnique(period.getId(), course.getId(), code, null, clientIp, userAgent, null);
 
@@ -113,6 +124,22 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         PeriodoAcademico period = resolvePeriod(dto.getPeriodId());
         Curso course = resolveCourse(dto.getCourseId());
         Docente teacher = resolveTeacher(dto.getTeacherId());
+        Long previousTeacherId = entity.getTeacher() == null ? null : entity.getTeacher().getId();
+        Long nextTeacherId = teacher == null ? null : teacher.getId();
+        boolean teacherChanged = previousTeacherId == null
+                ? nextTeacherId != null
+                : !previousTeacherId.equals(nextTeacherId);
+        boolean courseChanged = entity.getCourse() == null
+                || !entity.getCourse().getId().equals(course.getId());
+        boolean periodChanged = entity.getPeriod() == null
+                || !entity.getPeriod().getId().equals(period.getId());
+        if (teacher != null && (teacherChanged || courseChanged)) {
+            eligibilityService.validarAsignacion(teacher, course);
+        }
+        if (teacherChanged || periodChanged) {
+            scheduleService.validateSectionSchedules(
+                    id, nextTeacherId, period.getId(), dto.getClassroom());
+        }
         String code = normalizeCode(dto.getCode());
         ensureUnique(period.getId(), course.getId(), code, id, clientIp, userAgent, id);
 

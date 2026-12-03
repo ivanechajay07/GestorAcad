@@ -1,9 +1,11 @@
-import { Bell, CheckCheck, ClipboardList, FileCheck2, FileText, Inbox, Megaphone } from 'lucide-react';
+import { useState } from 'react';
+import { Bell, CheckCheck, ChevronDown, ChevronUp, ClipboardList, FileCheck2, FileText, Inbox, Megaphone, MessageSquare } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
+import { Pagination } from '../ui/Pagination';
 import type { StudentNotificationDto } from '../../services/studentNotificationService';
 
 interface StudentNotificationsPanelProps {
@@ -12,6 +14,10 @@ interface StudentNotificationsPanelProps {
   markingId: number | null;
   onMarkRead: (notificationId: number) => void;
   onMarkAll: () => void;
+  /** Muestra solo las primeras N notificaciones con opción de expandir. */
+  previewLimit?: number;
+  /** Cantidad de notificaciones por página (por defecto 8). */
+  pageSize?: number;
 }
 
 const NOTIFICATION_LABELS: Record<string, string> = {
@@ -21,6 +27,8 @@ const NOTIFICATION_LABELS: Record<string, string> = {
   ENTREGA: 'Entrega',
   JUSTIFICACION: 'Justificación',
   SOLICITUD: 'Solicitud',
+  NOTA: 'Nota',
+  MENSAJE: 'Mensaje',
 };
 
 const NOTIFICATION_ICONS: Record<string, LucideIcon> = {
@@ -30,6 +38,8 @@ const NOTIFICATION_ICONS: Record<string, LucideIcon> = {
   ENTREGA: ClipboardList,
   JUSTIFICACION: FileCheck2,
   SOLICITUD: Inbox,
+  NOTA: ClipboardList,
+  MENSAJE: MessageSquare,
 };
 
 const NOTIFICATION_VARIANTS = {
@@ -39,6 +49,8 @@ const NOTIFICATION_VARIANTS = {
   ENTREGA: 'success',
   JUSTIFICACION: 'info',
   SOLICITUD: 'success',
+  NOTA: 'success',
+  MENSAJE: 'info',
 } as const;
 
 const formatDateTime = (value?: string | null): string => {
@@ -54,7 +66,8 @@ const resolveNotificationLink = (notification: StudentNotificationDto): string |
   const link = notification.link;
   if (!link) return null;
   if (link === '/my-progress#student-priorities') {
-    if (notification.type === 'COMUNICADO') return '/my-progress?view=bandeja';
+    if (notification.type === 'COMUNICADO') return '/my-progress?view=bandeja&tab=comunicados';
+    if (notification.type === 'MENSAJE') return '/my-progress?view=bandeja&tab=mensajes';
     if (notification.type === 'MATERIAL' || notification.type === 'TAREA') return '/my-progress?view=trabajo';
     if (notification.type === 'JUSTIFICACION') return '/my-progress?view=cursos';
     if (notification.type === 'SOLICITUD') return '/my-progress?view=servicios';
@@ -71,8 +84,23 @@ export const StudentNotificationsPanel = ({
   markingId,
   onMarkRead,
   onMarkAll,
+  previewLimit,
+  pageSize = 8,
 }: StudentNotificationsPanelProps) => {
+  const [expanded, setExpanded] = useState(false);
+  const [page, setPage] = useState(1);
+  const [currentPageSize, setCurrentPageSize] = useState(pageSize);
   const unread = notifications.filter((notification) => !notification.read).length;
+  const canCollapse = previewLimit != null && notifications.length > previewLimit;
+  const totalPages = Math.max(1, Math.ceil(notifications.length / currentPageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedNotifications = notifications.slice(
+    (safePage - 1) * currentPageSize,
+    safePage * currentPageSize,
+  );
+  const visibleNotifications = canCollapse
+    ? (expanded ? notifications : notifications.slice(0, previewLimit))
+    : pagedNotifications;
 
   if (loading) {
     return <p className="student-services__empty">Cargando notificaciones...</p>;
@@ -90,7 +118,7 @@ export const StudentNotificationsPanel = ({
   }
 
   return (
-    <div className="student-notifications">
+    <div className="student-notifications notification-panel">
       {unread > 0 && (
         <div className="student-notifications__toolbar">
           <span>{unread} sin leer</span>
@@ -101,7 +129,7 @@ export const StudentNotificationsPanel = ({
       )}
 
       <ul className="notification-list">
-        {notifications.map((notification) => {
+        {visibleNotifications.map((notification) => {
           const target = resolveNotificationLink(notification);
           const NotificationIcon = NOTIFICATION_ICONS[notification.type] ?? Bell;
           return (
@@ -169,6 +197,35 @@ export const StudentNotificationsPanel = ({
           );
         })}
       </ul>
+
+      {canCollapse && (
+        <div className="notification-panel__more">
+          <Button
+            size="sm"
+            variant="ghost"
+            rightIcon={expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded
+              ? 'Mostrar menos'
+              : `Ver todas las notificaciones (${notifications.length})`}
+          </Button>
+        </div>
+      )}
+
+      {!canCollapse && notifications.length > currentPageSize && (
+        <Pagination
+          page={safePage}
+          pageSize={currentPageSize}
+          total={notifications.length}
+          itemLabel="notificaciones"
+          onChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setCurrentPageSize(nextSize);
+            setPage(1);
+          }}
+        />
+      )}
     </div>
   );
 };

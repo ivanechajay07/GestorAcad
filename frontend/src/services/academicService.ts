@@ -120,6 +120,42 @@ export interface ScheduleDto {
   active?: boolean;
 }
 
+export interface TeacherScheduleDto {
+  id: number;
+  sectionId: number;
+  sectionCode?: string;
+  courseCode?: string;
+  courseName?: string;
+  periodCode?: string;
+  teacherId?: number;
+  teacherName?: string;
+  day: string;
+  startTime: string;
+  endTime: string;
+  classroom?: string;
+}
+
+export interface EligibleTeacherDto {
+  id: number;
+  code?: string;
+  fullName: string;
+  facultyName?: string | null;
+  mainSpecialty?: string | null;
+  matchType: 'FACULTAD' | 'ESPECIALIDAD' | 'NINGUNA' | 'SIN_MALLA';
+  specialtyMatched?: boolean;
+}
+
+export interface CourseEligibilityDto {
+  courseId: number;
+  courseCode: string;
+  courseName: string;
+  courseType?: string;
+  hasCurriculum: boolean;
+  faculties: string[];
+  careers: string[];
+  teachers: EligibleTeacherDto[];
+}
+
 export const academicService = {
   async getPeriods(): Promise<ApiResponse<AcademicPeriodDto[]>> {
     const response = await api.get<ApiResponse<AcademicPeriodDto[]>>('/v1/academic-periods');
@@ -203,6 +239,22 @@ export const academicService = {
 
   async getSections(): Promise<ApiResponse<SectionDto[]>> {
     const response = await api.get<ApiResponse<SectionDto[]>>('/v1/sections');
+    return response.data;
+  },
+
+  async getEligibleTeachers(courseId: number): Promise<ApiResponse<CourseEligibilityDto>> {
+    const response = await api.get<ApiResponse<CourseEligibilityDto>>(
+      '/v1/sections/eligible-teachers',
+      { params: { courseId } }
+    );
+    return response.data;
+  },
+
+  async getTeacherSchedules(teacherId: number, periodId: number): Promise<ApiResponse<TeacherScheduleDto[]>> {
+    const response = await api.get<ApiResponse<TeacherScheduleDto[]>>(
+      `/v1/teachers/${teacherId}/schedules`,
+      { params: { periodId } }
+    );
     return response.data;
   },
 

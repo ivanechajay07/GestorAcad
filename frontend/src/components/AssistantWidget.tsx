@@ -13,6 +13,7 @@ import { knowledgeService } from '../services/knowledgeService';
 import type { AssistantSourceDto } from '../services/knowledgeService';
 import { useAssistantStatus } from '../hooks/useAssistantStatus';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useAuth } from '../contexts/AuthContext';
 
 type WidgetMessage = {
   role: 'user' | 'assistant';
@@ -22,13 +23,26 @@ type WidgetMessage = {
   sources?: AssistantSourceDto[];
 };
 
-const SUGGESTIONS = [
-  '¿Cómo se registra una matrícula?',
-  '¿Cómo consulto mis cursos matriculados?',
-  '¿Cómo se calcula el promedio de un acta?',
-  '¿Qué es un periodo académico?',
-  '¿Cómo consulto mi portal de estudiante?',
-];
+const SUGGESTIONS_BY_ROLE: Record<string, string[]> = {
+  UNIVERSIDAD: [
+    '¿Cuántos estudiantes y docentes hay?',
+    '¿Cuántas matrículas activas hay?',
+    '¿Qué solicitudes están pendientes?',
+    '¿Cuál es el periodo vigente?',
+  ],
+  DOCENTE: [
+    '¿Qué pendientes tengo?',
+    '¿Cuáles son mis secciones?',
+    '¿Cómo están mis actas?',
+    '¿Cuál es mi horario?',
+  ],
+  ESTUDIANTE: [
+    '¿Cuál es mi promedio?',
+    '¿Qué cursos tengo?',
+    '¿Cuánto avance llevo?',
+    '¿Cómo está mi asistencia?',
+  ],
+};
 
 interface AssistantWidgetProps {
   suppressed?: boolean;
@@ -40,6 +54,12 @@ interface AssistantWidgetProps {
  */
 export const AssistantWidget: React.FC<AssistantWidgetProps> = ({ suppressed = false }) => {
   const location = useLocation();
+  const { role } = useAuth();
+  const suggestions = SUGGESTIONS_BY_ROLE[role ?? ''] ?? [
+    '¿Qué puedes hacer?',
+    '¿Cómo consulto mis cursos?',
+    '¿Qué es un periodo académico?',
+  ];
   const assistantStatus = useAssistantStatus();
   const gptEnabled = assistantStatus?.gptEnabled === true;
   const modeLabel = gptEnabled ? 'GPT + fuentes' : 'Búsqueda local';
@@ -236,7 +256,7 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({ suppressed = f
                 <strong>¿En qué puedo ayudarte?</strong>
                 <p>Pregúntame sobre matrícula, cursos, actas, periodos o portales.</p>
                 <div className="assistant-widget__suggestions">
-                  {SUGGESTIONS.map((suggestion) => (
+                  {suggestions.map((suggestion) => (
                     <button key={suggestion} type="button" onClick={() => void ask(suggestion)}>
                       {suggestion}
                     </button>
@@ -252,12 +272,14 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({ suppressed = f
                   >
                     <p>{message.text}</p>
                     {message.role === 'assistant' && message.mode && !message.greeting && (
-                      <span className={`assistant-widget__mode-tag${message.mode === 'RAG' || message.mode === 'GPT' ? ' is-rag' : ''}`}>
+                      <span className={`assistant-widget__mode-tag${message.mode === 'RAG' || message.mode === 'GPT' || message.mode === 'CONTEXTO' ? ' is-rag' : ''}`}>
                         {message.mode === 'RAG'
                           ? 'GPT + fuentes'
                           : message.mode === 'GPT'
                             ? 'GPT · conversación'
-                            : 'Búsqueda local'}
+                            : message.mode === 'CONTEXTO'
+                              ? 'Datos de tu portal'
+                              : 'Búsqueda local'}
                       </span>
                     )}
                     {message.sources && message.sources.length > 0 && (

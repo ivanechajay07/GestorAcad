@@ -401,7 +401,11 @@ export const TeacherSectionPage: React.FC = () => {
   }, [searchParams]);
 
   const load = useCallback(async () => {
-    if (!sectionId) return;
+    if (!sectionId || Number.isNaN(sectionId)) {
+      setLoading(false);
+      navigate('/my-sections', { replace: true });
+      return;
+    }
     setLoading(true);
     try {
       const [sectionRes, evaluationRes, attendanceRes, actRes, previewRes, historyRes, justificationRes, announcementRes, materialRes, taskRes, feedbackRes] = await Promise.all([
@@ -1056,6 +1060,20 @@ export const TeacherSectionPage: React.FC = () => {
 
   const selectedEvaluation = evaluations.find((evaluation) => evaluation.id === selectedEvaluationId);
   const closed = acta?.status === 'CERRADA';
+  const hasUnsavedChanges = gradesDirty || attendanceDirty || gradebookDirty;
+
+  const leaveSection = async () => {
+    if (hasUnsavedChanges) {
+      const ok = await confirm({
+        title: 'Cambios sin guardar',
+        message: 'Tienes notas, asistencia o libreta sin guardar. Si sales ahora perderás esos cambios.',
+        confirmLabel: 'Salir sin guardar',
+        variant: 'danger',
+      });
+      if (!ok) return;
+    }
+    navigate('/my-sections');
+  };
   const attendanceTotals = useMemo(() => attendanceSummary(attendance), [attendance]);
   const attendanceHistoryTotals = useMemo(
     () => attendanceHistorySummary(attendanceHistory),
@@ -1080,7 +1098,6 @@ export const TeacherSectionPage: React.FC = () => {
     () => (studentRubric ? computeLiveCompetencies(studentRubric.criteria, studentRubricScores) : []),
     [studentRubric, studentRubricScores]
   );
-  const canCloseActa = !closed && evaluations.length > 0 && totalWeight === 100;
   const pendingClosure = teacherRequests.some(
     (request) => request.type === 'CIERRE_ACTA' && request.status === 'PENDIENTE'
   );
@@ -1090,6 +1107,10 @@ export const TeacherSectionPage: React.FC = () => {
     ),
     [preview, evaluations.length]
   );
+  const canCloseActa = !closed
+    && evaluations.length > 0
+    && totalWeight === 100
+    && incompleteStudents.length === 0;
   const pendingJustifications = useMemo(
     () => justifications.filter((justification) => justification.status === 'PENDIENTE'),
     [justifications]
@@ -2224,7 +2245,7 @@ export const TeacherSectionPage: React.FC = () => {
             >
               Reporte PDF
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => navigate('/my-sections')} leftIcon={<ArrowLeft size={15} />}>
+            <Button variant="secondary" size="sm" onClick={() => void leaveSection()} leftIcon={<ArrowLeft size={15} />}>
               Volver
             </Button>
           </>
@@ -2381,7 +2402,7 @@ export const TeacherSectionPage: React.FC = () => {
                   {selectedEvaluation.published ? 'Notas visibles' : 'Notas ocultas'}
                 </Badge>
               )}
-              {selectedEvaluation && (
+              {selectedEvaluation && !closed && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -2645,7 +2666,13 @@ export const TeacherSectionPage: React.FC = () => {
           <div className="section-commandbar" aria-label="Acciones de asistencia">
             <div className="section-commandbar__group">
               <span className="section-commandbar__label">Fecha</span>
-              <DatePicker style={{ ...academicInputStyle, width: 'auto' }} ariaLabel="Fecha de asistencia" value={attendanceDate} onChange={changeAttendanceDate} />
+              <DatePicker
+                style={{ ...academicInputStyle, width: 'auto' }}
+                ariaLabel="Fecha de asistencia"
+                max={localTodayISO()}
+                value={attendanceDate}
+                onChange={changeAttendanceDate}
+              />
             </div>
 
             <div className="section-commandbar__actions">
@@ -2842,7 +2869,7 @@ export const TeacherSectionPage: React.FC = () => {
                         </Button>
                       </div>
                     )}
-                    {justification.status === 'PENDIENTE' && (
+                    {justification.status === 'PENDIENTE' && !closed && (
                       <div className="approval-card__actions">
                         <Button
                           size="sm"

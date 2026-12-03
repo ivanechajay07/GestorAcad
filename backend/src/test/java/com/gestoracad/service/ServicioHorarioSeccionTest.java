@@ -9,6 +9,7 @@ import com.gestoracad.entity.Seccion;
 import com.gestoracad.exception.ExcepcionApi;
 import com.gestoracad.mapper.MapeadorHorarioSeccion;
 import com.gestoracad.repository.RepositorioHorarioSeccion;
+import com.gestoracad.repository.RepositorioPeriodoAcademico;
 import com.gestoracad.repository.RepositorioSeccion;
 import com.gestoracad.service.impl.ServicioHorarioSeccionImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,8 @@ class ServicioHorarioSeccionTest {
     @Mock
     private RepositorioSeccion sectionRepository;
     @Mock
+    private RepositorioPeriodoAcademico periodRepository;
+    @Mock
     private ServicioAuditoria auditService;
 
     private ServicioHorarioSeccionImpl scheduleService;
@@ -49,7 +52,7 @@ class ServicioHorarioSeccionTest {
     @BeforeEach
     void setUp() {
         scheduleService = new ServicioHorarioSeccionImpl(scheduleRepository, sectionRepository,
-                new MapeadorHorarioSeccion(), auditService);
+                periodRepository, new MapeadorHorarioSeccion(), auditService);
     }
 
     private PeriodoAcademico period() {
@@ -104,6 +107,7 @@ class ServicioHorarioSeccionTest {
     void addsSchedule() {
         Seccion section = section(1L, teacher(1L), "A-201");
         when(sectionRepository.findById(1L)).thenReturn(Optional.of(section));
+        when(periodRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(section.getPeriod()));
         when(scheduleRepository.findBySectionIdAndActiveTrueOrderByDayAscStartTimeAsc(1L)).thenReturn(List.of());
         when(scheduleRepository.findOverlapping(1L, "LUNES", LocalTime.parse("08:00"), LocalTime.parse("10:00")))
                 .thenReturn(List.of());
@@ -134,6 +138,7 @@ class ServicioHorarioSeccionTest {
         overlap.setEndTime(LocalTime.parse("11:00"));
 
         when(sectionRepository.findById(1L)).thenReturn(Optional.of(section));
+        when(periodRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(section.getPeriod()));
         when(scheduleRepository.findBySectionIdAndActiveTrueOrderByDayAscStartTimeAsc(1L)).thenReturn(List.of());
         when(scheduleRepository.findOverlapping(1L, "LUNES", LocalTime.parse("08:00"), LocalTime.parse("10:00")))
                 .thenReturn(List.of(overlap));
@@ -154,6 +159,7 @@ class ServicioHorarioSeccionTest {
         overlap.setClassroom("A-201");
 
         when(sectionRepository.findById(1L)).thenReturn(Optional.of(section));
+        when(periodRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(section.getPeriod()));
         when(scheduleRepository.findBySectionIdAndActiveTrueOrderByDayAscStartTimeAsc(1L)).thenReturn(List.of());
         when(scheduleRepository.findOverlapping(1L, "LUNES", LocalTime.parse("08:00"), LocalTime.parse("10:00")))
                 .thenReturn(List.of(overlap));

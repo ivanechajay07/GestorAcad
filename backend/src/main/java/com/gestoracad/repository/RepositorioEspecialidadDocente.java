@@ -16,6 +16,8 @@ public interface RepositorioEspecialidadDocente extends JpaRepository<Especialid
 
     List<EspecialidadDocente> findByTeacherIdOrderByYearDescNameAsc(Long teacherId);
 
+    List<EspecialidadDocente> findByTeacherIdAndActiveTrue(Long teacherId);
+
     boolean existsByTeacherIdAndName(Long teacherId, String name);
 
     long countByTeacherIdAndActiveTrue(Long teacherId);

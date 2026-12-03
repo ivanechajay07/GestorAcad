@@ -239,7 +239,7 @@ export const AuditPage: React.FC = () => {
             setPage(1);
           }}
         >
-          <option value="ALL">Todas las acciones ({actionCounts.ALL ?? 0})</option>
+          <option value="ALL">Todas las acciones (muestra: {actionCounts.ALL ?? 0})</option>
           {ACTION_OPTIONS.map((action) => (
             <option key={action} value={action}>
               {formatAuditAction(action)} ({actionCounts[action] ?? 0})
@@ -269,7 +269,7 @@ export const AuditPage: React.FC = () => {
           compact
           icon={<FileText size={18} />}
           eyebrow="Trazabilidad"
-          title={`Eventos registrados (${filteredLogs.length})`}
+          title={`Últimos ${logs.length} eventos registrados`}
           description={
             lastUpdated
               ? `Actualizado a las ${formatAuditTime(lastUpdated)} · del más reciente al más antiguo`

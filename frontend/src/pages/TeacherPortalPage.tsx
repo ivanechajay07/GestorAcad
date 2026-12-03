@@ -280,11 +280,12 @@ export const TeacherPortalPage: React.FC = () => {
       if (record.status !== 'AUSENTE') current.attended += 1;
       attendanceByStudent.set(record.studentId, current);
     });
-    const riskByAttendance = students.filter((student) => {
+    const atRisk = students.filter((student) => {
       const stats = attendanceByStudent.get(student.studentId);
-      return stats && stats.total > 0 && (stats.attended / stats.total) * 100 < 75;
+      const lowAttendance = Boolean(stats && stats.total > 0 && (stats.attended / stats.total) * 100 < 75);
+      const lowGrade = student.average != null && student.average < minimum;
+      return lowAttendance || lowGrade;
     }).length;
-    const riskByGrade = students.filter((student) => student.average != null && student.average < minimum).length;
     const totalAttendance = Array.from(attendanceByStudent.values()).reduce(
       (totals, stats) => ({ attended: totals.attended + stats.attended, total: totals.total + stats.total }),
       { attended: 0, total: 0 }
@@ -299,7 +300,7 @@ export const TeacherPortalPage: React.FC = () => {
       approved,
       passRate: students.length > 0 ? Math.round((approved / students.length) * 100) : null,
       attendanceRate,
-      atRisk: Math.max(riskByAttendance, riskByGrade),
+      atRisk,
       pending: (section.pendingSubmissions ?? 0) + (section.pendingJustifications ?? 0),
     };
   }), [reports]);
@@ -672,6 +673,7 @@ export const TeacherPortalPage: React.FC = () => {
             markingId={markingNotificationId}
             onMarkRead={markNotification}
             onMarkAll={markAllNotifications}
+            pageSize={6}
           />
         </section>
       )}
@@ -753,12 +755,13 @@ export const TeacherPortalPage: React.FC = () => {
             ) : undefined}
           />
         ) : (
-          <div className="teacher-section-grid">
+          <div className="teacher-section-list">
             {filtered.map((section) => {
               const closed = section.actaStatus === 'CERRADA';
               const titleId = `teacher-section-${section.id}`;
               const pendingSubmissions = section.pendingSubmissions ?? 0;
               const pendingJustifications = section.pendingJustifications ?? 0;
+              const hasPending = pendingSubmissions + pendingJustifications > 0;
               const targetTab = pendingSubmissions > 0
                 ? 'coursework'
                 : pendingJustifications > 0
@@ -777,24 +780,48 @@ export const TeacherPortalPage: React.FC = () => {
               return (
                 <article
                   key={section.id}
-                  className={`teacher-section-card${pendingSubmissions + pendingJustifications > 0 ? ' is-pending' : ''}`}
+                  className={`teacher-section-row${hasPending ? ' is-pending' : ''}${closed ? ' is-closed' : ''}`}
                   aria-labelledby={titleId}
                   data-acta={closed ? 'closed' : 'open'}
                 >
-                  <div className="teacher-section-card__head">
-                    <div className="teacher-section-card__identity">
-                      <span className="teacher-section-card__code">{section.courseCode}</span>
-                      <h3 className="teacher-section-card__title" id={titleId}>{section.courseName}</h3>
-                      <p className="teacher-section-card__meta">
+                  <div className="teacher-section-row__identity">
+                    <span className="teacher-section-row__code">{section.courseCode}</span>
+                    <div className="teacher-section-row__copy">
+                      <h3 className="teacher-section-row__title" id={titleId}>
+                        {section.courseName}
+                      </h3>
+                      <p className="teacher-section-row__meta">
                         Periodo {section.periodCode} · Sección {section.sectionCode}
+                        {section.schedule && (
+                          <>
+                            <span className="teacher-section-row__sep">·</span>
+                            <span className="teacher-section-row__schedule" title={section.schedule}>
+                              <Clock3 size={12} aria-hidden="true" />
+                              {section.schedule}
+                            </span>
+                          </>
+                        )}
                       </p>
                     </div>
+                  </div>
+
+                  <div className="teacher-section-row__stats">
+                    <span title={`${section.students} estudiantes`}>
+                      <Users size={14} aria-hidden="true" />
+                      <strong>{section.students}</strong>
+                      <small>estudiantes</small>
+                    </span>
+                    <span title={`${section.evaluations} evaluaciones`}>
+                      <ClipboardCheck size={14} aria-hidden="true" />
+                      <strong>{section.evaluations}</strong>
+                      <small>evaluaciones</small>
+                    </span>
+                  </div>
+
+                  <div className="teacher-section-row__flags">
                     <Badge variant={closed ? 'success' : 'warning'} size="sm" dot>
                       {closed ? 'Acta cerrada' : 'Acta abierta'}
                     </Badge>
-                  </div>
-
-                  <div className="teacher-section-card__pending">
                     {pendingSubmissions > 0 && (
                       <Badge variant="warning" size="sm">
                         {pendingSubmissions} {pendingSubmissions === 1 ? 'entrega' : 'entregas'}
@@ -805,28 +832,12 @@ export const TeacherPortalPage: React.FC = () => {
                         {pendingJustifications} {pendingJustifications === 1 ? 'justificación' : 'justificaciones'}
                       </Badge>
                     )}
-                    {pendingSubmissions === 0 && pendingJustifications === 0 && (
+                    {!hasPending && (
                       <Badge variant="success" size="sm" dot>Sin pendientes</Badge>
                     )}
                   </div>
 
-                  <div className="teacher-section-card__metrics">
-                    <div className="teacher-section-card__metric">
-                      <span className="teacher-section-card__metric-label">Estudiantes</span>
-                      <strong><Users size={15} aria-hidden="true" /> {section.students}</strong>
-                    </div>
-                    <div className="teacher-section-card__metric">
-                      <span className="teacher-section-card__metric-label">Evaluaciones</span>
-                      <strong><ClipboardCheck size={15} aria-hidden="true" /> {section.evaluations}</strong>
-                    </div>
-                  </div>
-
-                  <p className="teacher-section-card__schedule">
-                    <Clock3 size={14} aria-hidden="true" />
-                    {section.schedule || 'Horario por definir'}
-                  </p>
-
-                  <div className="teacher-section-card__actions">
+                  <div className="teacher-section-row__actions">
                     <Button
                       size="sm"
                       rightIcon={<ArrowRight size={14} />}
@@ -836,7 +847,7 @@ export const TeacherPortalPage: React.FC = () => {
                       {ctaLabel}
                     </Button>
                     <div
-                      className="teacher-section-card__quick"
+                      className="teacher-section-row__quick"
                       role="group"
                       aria-label={`Accesos rápidos de ${section.courseName}`}
                     >

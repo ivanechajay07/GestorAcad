@@ -21,4 +21,20 @@ public final class UtilidadesSeguridad {
         }
         return authentication.getName();
     }
+
+    /**
+     * Indica si la petición actual posee una autoridad o rol concreto.
+     * Se usa, por ejemplo, para que el asistente adapte sus respuestas al
+     * portal del usuario autenticado.
+     */
+    public static boolean hasAuthority(String authority) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            return false;
+        }
+        return authentication.getAuthorities().stream()
+                .anyMatch(granted -> authority.equals(granted.getAuthority()));
+    }
 }

@@ -283,7 +283,10 @@ export const StudentAnnouncementsPanel = ({
                     size="sm"
                     variant="primary"
                     leftIcon={<Check size={14} />}
-                    onClick={() => onMarkRead?.(activeAnnouncement.id)}
+                    onClick={() => {
+                      setSelectedId(activeAnnouncement.id);
+                      onMarkRead?.(activeAnnouncement.id);
+                    }}
                     isLoading={markingId === activeAnnouncement.id}
                     disabled={!onMarkRead}
                   >

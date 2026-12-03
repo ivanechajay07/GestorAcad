@@ -2,7 +2,9 @@ package com.gestoracad.controller;
 
 import com.gestoracad.dto.DtoRespuestaApi;
 import com.gestoracad.dto.DtoDocente;
+import com.gestoracad.dto.DtoHorarioDetalle;
 import com.gestoracad.service.ServicioDocente;
+import com.gestoracad.service.ServicioHorarioSeccion;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,9 +36,12 @@ import java.util.List;
 public class ControladorDocente {
 
     private final ServicioDocente teacherService;
+    private final ServicioHorarioSeccion scheduleService;
 
-    public ControladorDocente(ServicioDocente teacherService) {
+    public ControladorDocente(ServicioDocente teacherService,
+                              ServicioHorarioSeccion scheduleService) {
         this.teacherService = teacherService;
+        this.scheduleService = scheduleService;
     }
 
     @GetMapping
@@ -58,6 +63,17 @@ public class ControladorDocente {
     @Operation(summary = "Obtener docente por ID", description = "Devuelve el detalle de un docente del claustro")
     public ResponseEntity<DtoRespuestaApi<DtoDocente>> getTeacherById(@PathVariable Long id) {
         return ResponseEntity.ok(DtoRespuestaApi.ok(teacherService.getTeacherById(id), "Docente encontrado"));
+    }
+
+    @GetMapping("/{id}/schedules")
+    @PreAuthorize("hasAuthority('DOCENTE_VIEW')")
+    @Operation(summary = "Ocupación horaria del docente",
+            description = "Bloques activos del docente en un periodo, para validar disponibilidad antes de asignar")
+    public ResponseEntity<DtoRespuestaApi<List<DtoHorarioDetalle>>> getTeacherSchedules(
+            @PathVariable Long id, @RequestParam Long periodId) {
+        return ResponseEntity.ok(DtoRespuestaApi.ok(
+                scheduleService.getTeacherSchedules(id, periodId),
+                "Ocupación horaria del docente obtenida"));
     }
 
     @PostMapping

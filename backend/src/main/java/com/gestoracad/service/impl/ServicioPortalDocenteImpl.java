@@ -742,6 +742,9 @@ public class ServicioPortalDocenteImpl implements ServicioPortalDocente {
     private Seccion ownedSection(Long sectionId) {
         Seccion section = sectionRepository.findById(sectionId)
                 .orElseThrow(() -> new ExcepcionRecursoNoEncontrado("Sección", "id", sectionId));
+        if (!section.isActive()) {
+            throw new ExcepcionRecursoNoEncontrado("Sección", "id", sectionId);
+        }
         Docente teacher = currentTeacher();
         if (section.getTeacher() == null || !section.getTeacher().getId().equals(teacher.getId())) {
             throw new ExcepcionApi("No tienes acceso a una sección que no está asignada a tu cuenta",

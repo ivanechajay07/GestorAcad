@@ -59,6 +59,10 @@ class ServicioSeccionTest {
     private RepositorioAsignacionDocente assignmentRepository;
     @Mock
     private ServicioAuditoria auditService;
+    @Mock
+    private ServicioElegibilidadDocente eligibilityService;
+    @Mock
+    private ServicioHorarioSeccion scheduleService;
 
     private ServicioSeccionImpl sectionService;
 
@@ -66,7 +70,7 @@ class ServicioSeccionTest {
     void setUp() {
         sectionService = new ServicioSeccionImpl(sectionRepository, periodRepository, courseRepository,
                 teacherRepository, enrollmentRepository, assignmentRepository,
-                new MapeadorSeccion(), auditService);
+                new MapeadorSeccion(), auditService, eligibilityService, scheduleService);
     }
 
     private PeriodoAcademico period() {

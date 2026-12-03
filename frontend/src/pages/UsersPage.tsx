@@ -22,6 +22,7 @@ import { Pagination } from '../components/ui/Pagination';
 import { Toolbar } from '../components/ui/Toolbar';
 import { ViewToggle } from '../components/ui/ViewToggle';
 import { formControlStyle } from '../components/ui/formStyles';
+import { parseApiDate } from '../utils/date';
 import {
   Users,
   UserPlus,
@@ -53,7 +54,9 @@ const roleLabel = (role: string): string =>
 
 const presenceOf = (u: UserResponse): { label: string; color: string } => {
   if (!u.active || !u.lastSeen) return { label: 'Desconectado', color: 'var(--text-muted)' };
-  const diffMin = (Date.now() - new Date(u.lastSeen).getTime()) / 60000;
+  const lastSeen = parseApiDate(u.lastSeen);
+  if (!lastSeen) return { label: 'Desconectado', color: 'var(--text-muted)' };
+  const diffMin = (Date.now() - lastSeen.getTime()) / 60000;
   if (diffMin < 2) return { label: 'En línea', color: 'var(--status-up)' };
   if (diffMin < 10) return { label: 'Ausente', color: 'var(--status-warn)' };
   return { label: 'Desconectado', color: 'var(--text-muted)' };

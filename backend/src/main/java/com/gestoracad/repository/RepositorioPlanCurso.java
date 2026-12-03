@@ -31,6 +31,12 @@ public interface RepositorioPlanCurso extends JpaRepository<PlanCurso, Long> {
             + "WHERE pc.plan.id = :planId AND pc.active = true")
     Integer sumCreditsByPlanId(@Param("planId") Long planId);
 
+    @Query("SELECT pc FROM PlanCurso pc "
+            + "JOIN FETCH pc.plan p JOIN FETCH p.career c JOIN FETCH c.faculty f "
+            + "WHERE pc.course.id = :courseId AND pc.active = true "
+            + "AND p.active = true AND c.active = true")
+    List<PlanCurso> findActiveByCourseIdWithCareerAndFaculty(@Param("courseId") Long courseId);
+
     /**
      * Cantidad de cursos activos del plan aprobados por el estudiante en actas
      * cerradas. Cuenta cursos distintos para evitar duplicados por repeticiones.

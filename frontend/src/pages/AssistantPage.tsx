@@ -31,29 +31,32 @@ type Message = {
 const roleInfo: Record<string, { label: string; intro: string; questions: string[] }> = {
   UNIVERSIDAD: {
     label: 'Universidad',
-    intro: 'Consulta procesos institucionales y orienta a tu comunidad académica.',
+    intro: 'Consulta cifras institucionales y el estado de las bandejas de tu institución.',
     questions: [
-      '¿Qué información debe tener la base de conocimiento?',
-      '¿Cómo se organiza la estructura académica?',
-      '¿Qué roles contempla el portal?',
+      '¿Cuántos estudiantes y docentes hay?',
+      '¿Cuántas matrículas activas hay?',
+      '¿Qué solicitudes están pendientes?',
+      '¿Cuál es el periodo vigente?',
     ],
   },
   DOCENTE: {
     label: 'Docente',
-    intro: 'Encuentra orientación para tu labor docente y consulta las fuentes institucionales.',
+    intro: 'Consulta tus secciones, pendientes, actas y horario con datos reales de tu portal.',
     questions: [
-      '¿Dónde consulto mis cursos asignados?',
-      '¿Cómo se calcula el promedio de un acta?',
-      '¿Qué pasa cuando cierro un acta?',
+      '¿Qué pendientes tengo?',
+      '¿Cuáles son mis secciones?',
+      '¿Cómo están mis actas?',
+      '¿Cuál es mi horario?',
     ],
   },
   ESTUDIANTE: {
     label: 'Estudiante',
-    intro: 'Resuelve dudas académicas con la base de conocimiento del portal.',
+    intro: 'Consulta tus cursos, notas, asistencia y avance con datos reales de tu portal.',
     questions: [
-      '¿Cómo consulto mi avance académico?',
-      '¿Qué es un periodo académico?',
-      '¿Cómo se registra una matrícula?',
+      '¿Cuál es mi promedio?',
+      '¿Qué cursos tengo?',
+      '¿Cuánto avance llevo?',
+      '¿Cómo está mi asistencia?',
     ],
   },
 };
@@ -260,13 +263,13 @@ export const AssistantPage: React.FC = () => {
         <span>
           {gptEnabled ? (
             <>
-              <strong>Modo RAG.</strong> Las respuestas combinan GPT con las fuentes institucionales.
-              Si el proveedor falla, se usa automáticamente la búsqueda local.
+              <strong>Modo RAG.</strong> Las respuestas combinan GPT con las fuentes institucionales y con
+              los datos autorizados de tu portal. Si el proveedor falla, se usa la búsqueda local.
             </>
           ) : (
             <>
-              <strong>Modo local.</strong> Las respuestas se buscan en la base de conocimiento del servidor.
-              No se utiliza GPT ni se envían documentos a servicios externos.
+              <strong>Modo local.</strong> Las respuestas se buscan en la base de conocimiento y en los
+              datos reales de tu portal. No se utiliza GPT ni se envían documentos a servicios externos.
             </>
           )}
         </span>
@@ -309,12 +312,14 @@ export const AssistantPage: React.FC = () => {
                       </div>
                       <p>{message.text}</p>
                       {message.role === 'assistant' && message.mode && !message.greeting && (
-                        <span className={`assistant-message__mode${message.mode === 'RAG' || message.mode === 'GPT' ? ' is-rag' : ''}`}>
+                        <span className={`assistant-message__mode${message.mode === 'RAG' || message.mode === 'GPT' || message.mode === 'CONTEXTO' ? ' is-rag' : ''}`}>
                           {message.mode === 'RAG'
                             ? 'GPT + fuentes'
                             : message.mode === 'GPT'
                               ? 'GPT · conversación'
-                              : 'Búsqueda local'}
+                              : message.mode === 'CONTEXTO'
+                                ? 'Datos de tu portal'
+                                : 'Búsqueda local'}
                         </span>
                       )}
                       {message.sources && message.sources.length > 0 && (
@@ -331,9 +336,22 @@ export const AssistantPage: React.FC = () => {
                 ))}
                 {busy && (
                   <div className="assistant-typing" role="status">
-                    <span /><span /><span /> Buscando en la base de conocimiento
+                    <span /><span /><span /> Consultando tu portal y la base de conocimiento
                   </div>
                 )}
+              </div>
+              <div className="assistant-prompts assistant-prompts--followup">
+                {info.questions.map((question) => (
+                  <button
+                    key={`follow-${question}`}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void ask(question)}
+                  >
+                    {question}
+                    <MessageCircle size={15} aria-hidden="true" />
+                  </button>
+                ))}
               </div>
               {composer('dock')}
             </>

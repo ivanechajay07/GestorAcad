@@ -22,4 +22,6 @@ public interface RepositorioFacultad extends JpaRepository<Facultad, Long> {
     boolean existsByNameIgnoreCase(String name);
 
     List<Facultad> findAllByOrderByNameAsc();
+
+    long countByActiveTrue();
 }

@@ -2753,7 +2753,7 @@ export const TeachersPage: React.FC = () => {
 
                   ) : (
 
-                    <Button size="sm" leftIcon={<Plus size={15} />} onClick={() => setAssignmentForm({ period: '2026-I', course: '', status: 'ASIGNADA', theoryHours: 0, practiceHours: 0 })}>
+                    <Button size="sm" leftIcon={<Plus size={15} />} onClick={() => setAssignmentForm({ period: '', course: '', status: 'ASIGNADA', theoryHours: 0, practiceHours: 0 })}>
 
                       Agregar Asignación
 

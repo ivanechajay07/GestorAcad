@@ -4,6 +4,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import type { PortalCourseworkDto, PortalMaterialDto, PortalSubmissionDto, PortalTaskDto } from '../../services/portalService';
+import { todayLocalIso } from '../../utils/date';
 
 interface StudentCourseworkPanelProps {
   coursework: PortalCourseworkDto;
@@ -23,8 +24,7 @@ const formatDate = (value?: string | null): string => {
 
 const isOverdue = (task: PortalTaskDto): boolean => {
   if (task.submission) return false;
-  const today = new Date().toISOString().slice(0, 10);
-  return task.dueDate < today;
+  return task.dueDate < todayLocalIso();
 };
 
 /** Materiales y tareas de los cursos del estudiante. */

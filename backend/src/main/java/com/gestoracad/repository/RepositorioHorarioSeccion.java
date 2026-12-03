@@ -24,9 +24,18 @@ public interface RepositorioHorarioSeccion extends JpaRepository<HorarioSeccion,
 
     @Query("SELECT h FROM HorarioSeccion h JOIN FETCH h.section s LEFT JOIN FETCH s.teacher "
             + "WHERE s.period.id = :periodId AND h.day = :day AND h.active = true "
+            + "AND s.active = true "
             + "AND h.startTime < :endTime AND h.endTime > :startTime")
     List<HorarioSeccion> findOverlapping(@Param("periodId") Long periodId,
                                          @Param("day") String day,
                                          @Param("startTime") LocalTime startTime,
                                          @Param("endTime") LocalTime endTime);
+
+    @Query("SELECT h FROM HorarioSeccion h "
+            + "JOIN FETCH h.section s JOIN FETCH s.course c JOIN FETCH s.period p "
+            + "LEFT JOIN FETCH s.teacher t "
+            + "WHERE t.id = :teacherId AND p.id = :periodId "
+            + "AND h.active = true AND s.active = true")
+    List<HorarioSeccion> findActiveByTeacherAndPeriod(@Param("teacherId") Long teacherId,
+                                                      @Param("periodId") Long periodId);
 }

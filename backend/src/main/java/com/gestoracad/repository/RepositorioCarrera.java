@@ -25,4 +25,6 @@ public interface RepositorioCarrera extends JpaRepository<Carrera, Long> {
     List<Carrera> findByFacultyIdOrderByNameAsc(Long facultyId);
 
     long countByFacultyIdAndActiveTrue(Long facultyId);
+
+    long countByActiveTrue();
 }

@@ -74,12 +74,17 @@ export const MessagesPanel = ({
   );
 
   const filteredConversations = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase();
+    const normalize = (value: string) => value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase();
+    const term = normalize(query.trim());
     if (!term) return conversations;
     return conversations.filter((conversation) => {
       const title = currentRole === 'DOCENTE' ? conversation.studentName : conversation.teacherName;
-      const haystack = `${title} ${conversation.courseCode} ${conversation.courseName} ${conversation.lastMessage ?? ''}`
-        .toLocaleLowerCase();
+      const haystack = normalize(
+        `${title} ${conversation.courseCode} ${conversation.courseName} ${conversation.lastMessage ?? ''}`
+      );
       return haystack.includes(term);
     });
   }, [conversations, currentRole, query]);

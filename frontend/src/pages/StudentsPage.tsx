@@ -1680,7 +1680,7 @@ export const StudentsPage: React.FC = () => {
 
         badges={
 
-          <Badge variant="success" dot>Padrón General 2026-I</Badge>
+          <Badge variant="success" dot>Padrón General</Badge>
 
         }
 
@@ -2953,7 +2953,7 @@ export const StudentsPage: React.FC = () => {
 
                   ) : (
 
-                    <Button size="sm" leftIcon={<Plus size={15} />} onClick={() => setAdmissionForm({ modality: 'ORDINARIO', period: '2026-I', status: 'ADMITIDO' })}>
+                    <Button size="sm" leftIcon={<Plus size={15} />} onClick={() => setAdmissionForm({ modality: 'ORDINARIO', period: '', status: 'ADMITIDO' })}>
 
                       Agregar Registro de Ingreso
 

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Valida el esquema real de MySQL aplicando todas las migraciones Flyway
- * (V1-V33) sobre un contenedor efímero.
+ * (V1-V34) sobre un contenedor efímero.
  * <p>
  * La suite habitual usa H2 con Flyway deshabilitado, por lo que esta es la
  * única prueba que ejercita el DDL/DML específico de MySQL. Se omite
@@ -41,8 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MigracionesMySqlTest {
 
     private static final String MYSQL_IMAGE = "mysql:8.0";
-    private static final int EXPECTED_MAX_VERSION = 33;
-    private static final int EXPECTED_APPLIED_MIGRATIONS = 35;
+    private static final int EXPECTED_MAX_VERSION = 34;
+    private static final int EXPECTED_APPLIED_MIGRATIONS = 36;
 
     @Container
     @ServiceConnection
@@ -68,7 +68,7 @@ class MigracionesMySqlTest {
         Integer applied = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 1 AND type = 'SQL'", Integer.class);
         assertEquals(EXPECTED_APPLIED_MIGRATIONS, applied,
-                "Deben haberse aplicado las migraciones versionadas más los seeds correctivos V10.1 y V31.1 hasta V33");
+                "Deben haberse aplicado las migraciones versionadas más los seeds correctivos V10.1 y V31.1 hasta V34");
 
         Integer seedAplicado = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '10.1' AND success = 1",
@@ -79,7 +79,7 @@ class MigracionesMySqlTest {
                 "SELECT MAX(CAST(version AS UNSIGNED)) FROM flyway_schema_history WHERE version IS NOT NULL",
                 Long.class);
         assertEquals(EXPECTED_MAX_VERSION, maxVersion,
-                "La versión máxima registrada por Flyway debe ser 33");
+                "La versión máxima registrada por Flyway debe ser 34");
     }
 
     @Test

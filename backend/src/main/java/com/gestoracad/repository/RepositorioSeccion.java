@@ -33,6 +33,7 @@ public interface RepositorioSeccion extends JpaRepository<Seccion, Long> {
     long countWithoutTeacherByPeriodId(@Param("periodId") Long periodId);
 
     @Query("SELECT s FROM Seccion s JOIN FETCH s.period JOIN FETCH s.course LEFT JOIN FETCH s.teacher "
-            + "WHERE s.teacher.id = :teacherId ORDER BY s.period.startDate DESC, s.course.code ASC, s.code ASC")
+            + "WHERE s.teacher.id = :teacherId AND s.active = true "
+            + "ORDER BY s.period.startDate DESC, s.course.code ASC, s.code ASC")
     List<Seccion> findByTeacherIdDetailed(@Param("teacherId") Long teacherId);
 }

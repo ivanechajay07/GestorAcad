@@ -46,6 +46,15 @@ public interface RepositorioMatricula extends JpaRepository<Matricula, Long> {
     @Query("SELECT COUNT(m) FROM Matricula m WHERE m.section.period.id = :periodId AND m.active = true")
     long countActiveByPeriodId(@Param("periodId") Long periodId);
 
+    @Query("SELECT COUNT(DISTINCT m.student.id) FROM Matricula m "
+            + "WHERE m.section.period.id = :periodId AND m.active = true")
+    long countDistinctActiveStudentsByPeriod(@Param("periodId") Long periodId);
+
+    @Query("SELECT DISTINCT s FROM Matricula m JOIN m.student s "
+            + "WHERE m.section.period.id = :periodId AND m.active = true "
+            + "ORDER BY s.lastName ASC, s.firstName ASC")
+    List<com.gestoracad.entity.Estudiante> findActiveStudentsByPeriod(@Param("periodId") Long periodId);
+
     @Query("SELECT COUNT(m) FROM Matricula m WHERE m.student.id = :studentId "
             + "AND m.section.course.id = :courseId AND m.section.period.id = :periodId AND m.active = true")
     long countActiveByStudentCoursePeriod(@Param("studentId") Long studentId,

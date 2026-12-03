@@ -24,6 +24,7 @@ import {
   formatPeriod,
   formatRelativeTime,
 } from '../utils/dashboardFormatters';
+import { attendanceRate, conditionLabel, courseAverage } from '../utils/portal';
 import {
   Activity,
   AlertTriangle,
@@ -641,7 +642,7 @@ export const DashboardPage: React.FC = () => {
                 <div className="dash-student-hero__body">
                   <div className="dash-student-hero__head">
                     <strong>{studentPlan?.name ?? 'Avance curricular'}</strong>
-                    <Badge variant="outline" size="sm">{studentPortal.condition}</Badge>
+                    <Badge variant="outline" size="sm">{conditionLabel(studentPortal.condition)}</Badge>
                   </div>
                   <p>
                     {formatCount(studentPortal.approvedCredits)} de {formatCount(studentPlanCredits)} créditos aprobados
@@ -692,16 +693,14 @@ export const DashboardPage: React.FC = () => {
 
               <div className="dash-role-list">
                 {studentCourses.length > 0 ? studentCourses.map((course) => {
-                  const hasAverage = course.average != null;
+                  const averageSummary = courseAverage(course);
+                  const hasAverage = averageSummary.value != null;
                   const tone = !hasAverage
                     ? 'pending'
-                    : course.average! >= studentMinimumGrade
+                    : averageSummary.value! >= studentMinimumGrade
                       ? 'good'
                       : 'risk';
-                  const attendanceTotal = course.present + course.absent + course.late;
-                  const attendanceRate = attendanceTotal > 0
-                    ? Math.round((course.present / attendanceTotal) * 100)
-                    : null;
+                  const attendance = attendanceRate(course);
                   return (
                     <Link
                       key={`${course.periodCode}-${course.courseCode}-${course.sectionCode}`}
@@ -718,10 +717,12 @@ export const DashboardPage: React.FC = () => {
                       </div>
                       <div className="dash-role-row__meta">
                         <strong className={`dash-course-pill is-${tone}`}>
-                          {hasAverage ? course.average!.toFixed(2) : 'Sin nota'}
+                          {hasAverage ? averageSummary.value!.toFixed(2) : 'Sin nota'}
                         </strong>
                         <small>
-                          {attendanceRate != null ? `${attendanceRate}% asistencia` : 'Promedio'}
+                          {attendance != null
+                            ? `${attendance}% asistencia${averageSummary.kind === 'partial' ? ' · parcial' : ''}`
+                            : averageSummary.kind === 'partial' ? 'Promedio parcial' : 'Promedio'}
                         </small>
                       </div>
                       <ArrowRight className="dash-role-row__arrow" size={15} aria-hidden="true" />
@@ -901,7 +902,7 @@ export const DashboardPage: React.FC = () => {
                 description="Secciones del periodo actual sin matrícula o por encima de su capacidad."
                 icon={<Layers size={18} />}
                 aside={
-                  <Link to="/academic" className="dash-text-link">
+                  <Link to="/academic?tab=sections" className="dash-text-link">
                     Gestionar secciones <ArrowRight size={14} aria-hidden="true" />
                   </Link>
                 }
@@ -913,7 +914,7 @@ export const DashboardPage: React.FC = () => {
                   return (
                     <Link
                       key={section.id}
-                      to="/academic"
+                      to="/academic?tab=sections"
                       className="dash-critical-row"
                     >
                       <span className="dash-critical-row__icon">

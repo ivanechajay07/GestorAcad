@@ -12,8 +12,10 @@ import com.gestoracad.entity.PeriodoAcademico;
 import com.gestoracad.entity.Universidad;
 import com.gestoracad.repository.ProyeccionConteoCiclo;
 import com.gestoracad.repository.ProyeccionConteoTexto;
+import com.gestoracad.repository.RepositorioCarrera;
 import com.gestoracad.repository.RepositorioDocente;
 import com.gestoracad.repository.RepositorioEstudiante;
+import com.gestoracad.repository.RepositorioFacultad;
 import com.gestoracad.repository.RepositorioMatricula;
 import com.gestoracad.repository.RepositorioParametroSistema;
 import com.gestoracad.repository.RepositorioPeriodoAcademico;
@@ -70,6 +72,8 @@ public class ServicioResumenDashboardImpl implements ServicioResumenDashboard {
     private final RepositorioPeriodoAcademico periodRepository;
     private final RepositorioSeccion sectionRepository;
     private final RepositorioMatricula enrollmentRepository;
+    private final RepositorioFacultad facultyRepository;
+    private final RepositorioCarrera careerRepository;
     private final EvaluadorPermisos permissionEvaluator;
 
     public ServicioResumenDashboardImpl(RepositorioEstudiante studentRepository,
@@ -82,6 +86,8 @@ public class ServicioResumenDashboardImpl implements ServicioResumenDashboard {
                                         RepositorioPeriodoAcademico periodRepository,
                                         RepositorioSeccion sectionRepository,
                                         RepositorioMatricula enrollmentRepository,
+                                        RepositorioFacultad facultyRepository,
+                                        RepositorioCarrera careerRepository,
                                         EvaluadorPermisos permissionEvaluator) {
         this.studentRepository = studentRepository;
         this.teacherRepository = teacherRepository;
@@ -93,6 +99,8 @@ public class ServicioResumenDashboardImpl implements ServicioResumenDashboard {
         this.periodRepository = periodRepository;
         this.sectionRepository = sectionRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.facultyRepository = facultyRepository;
+        this.careerRepository = careerRepository;
         this.permissionEvaluator = permissionEvaluator;
     }
 
@@ -108,8 +116,8 @@ public class ServicioResumenDashboardImpl implements ServicioResumenDashboard {
             summary.setEstudiantes(new DtoMetricaDashboard(
                     studentRepository.count(),
                     studentRepository.countByActiveTrue()));
-            summary.setFacultades(studentRepository.countActiveFaculties());
-            summary.setCarreras(studentRepository.countActiveCareers());
+            summary.setFacultades(facultyRepository.countByActiveTrue());
+            summary.setCarreras(careerRepository.countByActiveTrue());
             summary.setEstudiantesPorCiclo(mapCycles(studentRepository.countActiveByCycle()));
             summary.setEstudiantesPorFacultad(mapTextCounts(studentRepository.countActiveByFaculty()));
             summary.setEstudiantesPorCarrera(mapTextCounts(studentRepository.countActiveByCareer()));

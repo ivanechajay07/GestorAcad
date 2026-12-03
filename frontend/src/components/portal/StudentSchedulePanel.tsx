@@ -85,7 +85,9 @@ export const StudentSchedulePanel = ({ entries }: StudentSchedulePanelProps) => 
                     <span className="student-schedule-block__name">{block.courseName}</span>
                     {block.classroom && (
                       <small className="student-schedule-block__meta">
-                        Aula {block.classroom}
+                        {/^aula\b/i.test(block.classroom.trim())
+                          ? block.classroom
+                          : `Aula ${block.classroom}`}
                       </small>
                     )}
                   </article>

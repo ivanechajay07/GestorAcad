@@ -61,7 +61,7 @@ export const RoleDetailPanel: React.FC<RoleDetailPanelProps> = ({
             <span className="role-detail__eyebrow">
               {isProtectedRole(role.name) ? 'Rol base' : 'Rol personalizado'}
             </span>
-            {role.description && <span className="role-detail__description">{role.description}</span>}
+
           </div>
           <div className="role-detail__stats">
             <span title="Permisos asignados">

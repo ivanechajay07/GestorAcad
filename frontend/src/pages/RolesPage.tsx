@@ -501,7 +501,9 @@ export const RolesPage: React.FC = () => {
     setPermSubmitting(true);
     setPermFormError(null);
     const payload = {
-      name: `${permForm.module}_${permForm.action}`,
+      // El nombre técnico es la autoridad usada por @PreAuthorize; al editar
+      // se conserva para no renombrar permisos existentes por accidente.
+      name: editingPermission ? editingPermission.name : `${permForm.module}_${permForm.action}`,
       module: permForm.module,
       description: permForm.description,
     };
@@ -716,7 +718,7 @@ export const RolesPage: React.FC = () => {
                         >
                           <Eye size={15} />
                         </button>
-                        {canEdit && (
+                        {canEdit && !protectedRole && (
                           <button
                             type="button"
                             className="action-btn primary"
@@ -1199,6 +1201,7 @@ export const RolesPage: React.FC = () => {
                   className="roles-input"
                   required
                   autoFocus
+                  disabled={Boolean(editingPermission)}
                   value={permForm.module}
                   onChange={(event) => setPermForm((current) => ({ ...current, module: event.target.value }))}
                 >
@@ -1221,6 +1224,7 @@ export const RolesPage: React.FC = () => {
                   id="permission-action"
                   className="roles-input"
                   required
+                  disabled={Boolean(editingPermission)}
                   value={permForm.action}
                   onChange={(event) => setPermForm((current) => ({ ...current, action: event.target.value }))}
                 >

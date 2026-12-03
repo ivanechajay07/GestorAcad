@@ -119,6 +119,21 @@ public class ServicioRolImpl implements ServicioRol {
                 .orElseThrow(() -> new ExcepcionRecursoNoEncontrado("Rol", "id", id));
 
         String name = normalizeName(request.getName());
+        if (BASE_ROLE.equals(role.getName())) {
+            if (!BASE_ROLE.equals(name)) {
+                throw new ExcepcionApi("El rol base " + BASE_ROLE + " no puede cambiar de nombre");
+            }
+            java.util.Set<Long> currentIds = role.getPermissions().stream()
+                    .map(com.gestoracad.entity.Permiso::getId)
+                    .collect(java.util.stream.Collectors.toSet());
+            java.util.Set<Long> requestedIds = request.getPermissionIds() == null
+                    ? java.util.Set.of()
+                    : new java.util.HashSet<>(request.getPermissionIds());
+            if (!currentIds.equals(requestedIds)) {
+                throw new ExcepcionApi("Los permisos del rol base " + BASE_ROLE
+                        + " no se pueden modificar para evitar perder el acceso administrativo");
+            }
+        }
         roleRepository.findByName(name).ifPresent(existing -> {
             if (!existing.getId().equals(id)) {
                 throw new ExcepcionApi("El rol '" + name + "' ya se encuentra registrado");

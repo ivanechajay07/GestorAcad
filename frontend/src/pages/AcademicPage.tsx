@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { Select } from '../components/ui/Select';
 import { Badge } from '../components/ui/Badge';
@@ -182,23 +183,39 @@ export const AcademicPage: React.FC = () => {
 
 
 
-  const initialTab: TabKey = canViewPeriods
+  const [searchParams] = useSearchParams();
 
-    ? 'periods'
+  const canOpenTab = (tab: string | null): tab is TabKey => (
+    (tab === 'periods' && canViewPeriods)
+    || (tab === 'courses' && canViewCourses)
+    || (tab === 'plans' && canViewPlans)
+    || (tab === 'sections' && canViewSections)
+    || (tab === 'enrollments' && canViewEnrollments)
+  );
 
-    : canViewCourses
+  const requestedTab = searchParams.get('tab');
 
-      ? 'courses'
+  const initialTab: TabKey = canOpenTab(requestedTab)
 
-      : canViewPlans
+    ? requestedTab
 
-        ? 'plans'
+    : canViewPeriods
 
-        : canViewSections
+      ? 'periods'
 
-          ? 'sections'
+      : canViewCourses
 
-          : 'enrollments';
+        ? 'courses'
+
+        : canViewPlans
+
+          ? 'plans'
+
+          : canViewSections
+
+            ? 'sections'
+
+            : 'enrollments';
 
 
 

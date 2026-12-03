@@ -40,6 +40,9 @@ class ServicioAsistenteGptTest {
     @Mock
     private ServicioConocimiento localService;
 
+    @Mock
+    private ServicioContextoAsistente contextService;
+
     private DtoRespuestaAsistente localAnswer() {
         DtoRespuestaAsistente.Fuente source = new DtoRespuestaAsistente.Fuente();
         source.setId(1L);
@@ -66,7 +69,7 @@ class ServicioAsistenteGptTest {
         RestClient.Builder builder = RestClient.builder();
         holder[0] = MockRestServiceServer.bindTo(builder).build();
         return new ServicioAsistenteGptImpl(
-                localService, builder, mode, apiKey, BASE_URL, "gpt-4o-mini", 800, 0.2);
+                localService, contextService, builder, mode, apiKey, BASE_URL, "gpt-4o-mini", 800, 0.2);
     }
 
     @Test

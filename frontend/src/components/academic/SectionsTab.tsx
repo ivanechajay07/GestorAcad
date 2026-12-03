@@ -17,7 +17,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { useToast } from '../../contexts/ToastContext';
 import { academicService } from '../../services/academicService';
-import type { AcademicPeriodDto, CourseDto, SectionDto } from '../../services/academicService';
+import type {
+  AcademicPeriodDto,
+  CourseDto,
+  CourseEligibilityDto,
+  SectionDto,
+} from '../../services/academicService';
 import { teacherService } from '../../services/teacherService';
 import type { TeacherDto } from '../../services/teacherService';
 import {
@@ -80,6 +85,8 @@ export const SectionsTab: React.FC = () => {
   const [sectionPage, setSectionPage] = useState(1);
   const [sectionPageSize, setSectionPageSize] = useState(10);
   const [scheduleSection, setScheduleSection] = useState<SectionDto | null>(null);
+  const [eligibility, setEligibility] = useState<CourseEligibilityDto | null>(null);
+  const [eligibilityLoading, setEligibilityLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -109,6 +116,38 @@ export const SectionsTab: React.FC = () => {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  useEffect(() => {
+    if (!modalOpen || !form.courseId) {
+      setEligibility(null);
+      return;
+    }
+    let active = true;
+    setEligibilityLoading(true);
+    academicService
+      .getEligibleTeachers(form.courseId)
+      .then((response) => {
+        if (active) setEligibility(response.data);
+      })
+      .catch(() => {
+        if (active) setEligibility(null);
+      })
+      .finally(() => {
+        if (active) setEligibilityLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [modalOpen, form.courseId]);
+
+  const selectedEligibility = eligibility?.teachers.find(
+    (teacher) => teacher.id === form.teacherId
+  );
+  const selectedMismatch = Boolean(
+    selectedEligibility
+      && selectedEligibility.matchType === 'NINGUNA'
+      && eligibility?.courseType?.toUpperCase() === 'ESPECIFICO'
+  );
 
   const openModal = (section?: SectionDto) => {
     setFormError(null);
@@ -185,7 +224,7 @@ export const SectionsTab: React.FC = () => {
         case 'teacherName':
           return (a.teacherName ?? '').localeCompare(b.teacherName ?? '', 'es') * factor;
         case 'capacity':
-          return ((a.enrolledCount ?? 0) - (b.enrolledCount ?? 0)) * factor;
+          return ((a.capacity ?? 0) - (b.capacity ?? 0)) * factor;
         case 'active':
           return ((a.active === false ? 0 : 1) - (b.active === false ? 0 : 1)) * factor;
         case 'course':
@@ -471,14 +510,58 @@ export const SectionsTab: React.FC = () => {
                     <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
                   ))}
                 </Select>
+                {eligibilityLoading && <span className="field-hint">Buscando docentes del área…</span>}
+                {!eligibilityLoading && eligibility && eligibility.hasCurriculum && (
+                  <span className="field-hint">
+                    Curso ofertado en: {eligibility.faculties.join(', ')}
+                  </span>
+                )}
+                {!eligibilityLoading && eligibility && !eligibility.hasCurriculum && (
+                  <span className="field-hint">
+                    El curso no está en una malla activa; se muestran todos los docentes.
+                  </span>
+                )}
               </AcademicField>
               <AcademicField label="Docente" icon={<UserRound size={13} />} optional valid={Boolean(form.teacherId)}>
                 <Select style={academicInputStyle} value={form.teacherId ?? ''} onChange={(e) => setForm({ ...form, teacherId: e.target.value ? Number(e.target.value) : undefined })}>
                   <option value="">— Sin asignar —</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>{t.firstName} {t.lastName}</option>
-                  ))}
+                  {eligibility ? (
+                    <>
+                      {([
+                        ['FACULTAD', 'Coincide por facultad'],
+                        ['ESPECIALIDAD', 'Coincide por especialidad'],
+                        ['NINGUNA', 'Otras áreas (requiere revisión)'],
+                        ['SIN_MALLA', 'Cursos sin malla'],
+                      ] as const).map(([matchType, label]) => {
+                        const group = eligibility.teachers.filter((teacher) => teacher.matchType === matchType);
+                        if (group.length === 0) return null;
+                        return (
+                          <optgroup key={matchType} label={label}>
+                            {group.map((teacher) => (
+                              <option key={teacher.id} value={teacher.id}>
+                                {teacher.fullName}
+                                {teacher.facultyName ? ` · ${teacher.facultyName}` : ''}
+                                {teacher.mainSpecialty ? ` · ${teacher.mainSpecialty}` : ''}
+                              </option>
+                            ))}
+                          </optgroup>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    teachers.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.firstName} {teacher.lastName}
+                      </option>
+                    ))
+                  )}
                 </Select>
+                {selectedMismatch && (
+                  <span className="field-hint field-hint--warning">
+                    Este docente no coincide con la facultad del curso. El backend rechazará la
+                    asignación si el curso es específico; elige un docente del área.
+                  </span>
+                )}
               </AcademicField>
               <AcademicField label="Código de sección" icon={<Hash size={13} />} required valid={form.code.trim().length > 0}>
                 <input style={academicInputStyle} required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="Ej. A" />

@@ -6,8 +6,10 @@ import com.gestoracad.entity.ParametroSistema;
 import com.gestoracad.entity.Universidad;
 import com.gestoracad.repository.ProyeccionConteoCiclo;
 import com.gestoracad.repository.ProyeccionConteoTexto;
+import com.gestoracad.repository.RepositorioCarrera;
 import com.gestoracad.repository.RepositorioDocente;
 import com.gestoracad.repository.RepositorioEstudiante;
+import com.gestoracad.repository.RepositorioFacultad;
 import com.gestoracad.repository.RepositorioParametroSistema;
 import com.gestoracad.repository.RepositorioPeriodoAcademico;
 import com.gestoracad.repository.RepositorioRegistroAuditoria;
@@ -72,6 +74,10 @@ class ServicioResumenDashboardTest {
     @Mock
     private RepositorioMatricula enrollmentRepository;
     @Mock
+    private RepositorioFacultad facultyRepository;
+    @Mock
+    private RepositorioCarrera careerRepository;
+    @Mock
     private EvaluadorPermisos permissionEvaluator;
 
     @InjectMocks
@@ -131,8 +137,8 @@ class ServicioResumenDashboardTest {
 
         when(studentRepository.count()).thenReturn(10L);
         when(studentRepository.countByActiveTrue()).thenReturn(8L);
-        when(studentRepository.countActiveFaculties()).thenReturn(2L);
-        when(studentRepository.countActiveCareers()).thenReturn(3L);
+        when(facultyRepository.countByActiveTrue()).thenReturn(2L);
+        when(careerRepository.countByActiveTrue()).thenReturn(3L);
         when(studentRepository.countActiveByCycle()).thenReturn(List.of(ciclo(1, 3), ciclo(2, 5)));
         when(studentRepository.countActiveByFaculty()).thenReturn(List.of(texto("F1", 5), texto("F2", 3)));
         when(studentRepository.countActiveByCareer()).thenReturn(List.of(texto("C1", 4)));

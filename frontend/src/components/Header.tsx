@@ -140,6 +140,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen }) 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 'k') {
+        // No abrir la búsqueda global encima de un modal abierto.
+        if (document.querySelector('[aria-modal="true"]')) return;
         event.preventDefault();
         setPaletteQuery('');
         setSearchExpanded(true);

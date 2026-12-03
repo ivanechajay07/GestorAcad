@@ -28,6 +28,7 @@ import { requestService } from '../services/requestService';
 import type { StudentRequestDto } from '../services/requestService';
 import { academicInputStyle } from '../components/academic/AcademicUi';
 import { getApiErrorMessage } from '../utils/apiErrors';
+import { formatApiDateTime } from '../utils/date';
 
 const TYPE_LABELS: Record<string, string> = {
   CAMBIO_SECCION: 'Cambio de sección',
@@ -63,13 +64,7 @@ const STATUS_TABS = [
   { value: 'CANCELADA', label: 'Canceladas' },
 ] as const;
 
-const formatDateTime = (value?: string | null): string => {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' });
-};
+const formatDateTime = (value?: string | null): string => formatApiDateTime(value);
 
 const formatTargetSectionOption = (section: SectionDto): string => {
   const sectionCode = [section.courseCode, section.code].filter(Boolean).join('-');
@@ -109,8 +104,10 @@ const selectTargetSections = (
     ? active.filter((section) => section.periodCode === request.periodCode)
     : active;
   if (!request.courseCode) return samePeriod;
-  const sameCourse = samePeriod.filter((section) => section.courseCode === request.courseCode);
-  return sameCourse.length > 0 ? sameCourse : samePeriod;
+  // El backend exige que la sección destino sea del mismo curso y periodo.
+  // Si no hay otra sección del curso, la lista queda vacía en lugar de
+  // ofrecer secciones de otros cursos que serían rechazadas.
+  return samePeriod.filter((section) => section.courseCode === request.courseCode);
 };
 
 export const RequestsPage: React.FC = () => {
@@ -160,6 +157,7 @@ export const RequestsPage: React.FC = () => {
     pending: requests.filter((request) => request.status === 'PENDIENTE').length,
     approved: requests.filter((request) => request.status === 'APROBADA').length,
     rejected: requests.filter((request) => request.status === 'RECHAZADA').length,
+    cancelled: requests.filter((request) => request.status === 'CANCELADA').length,
   }), [requests]);
 
   const filtered = useMemo(() => {
@@ -300,6 +298,7 @@ export const RequestsPage: React.FC = () => {
           { label: 'Pendientes', value: totals.pending },
           { label: 'Aprobadas', value: totals.approved },
           { label: 'Rechazadas', value: totals.rejected },
+          { label: 'Canceladas', value: totals.cancelled },
         ]}
       />
 

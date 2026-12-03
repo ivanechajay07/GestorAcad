@@ -960,7 +960,7 @@ export const UniversityPage: React.FC = () => {
 
                       <div className="entity-info">
                         <div className="entity-row"><MapPin size={15} /> {c.address || 'Sin dirección registrada'}</div>
-                        <div className="entity-row"><Building2 size={15} /> {c.campusType} · {c.city || '—'}</div>
+                        <div className="entity-row"><Building2 size={15} /> {humanize(c.campusType)} · {c.city || '—'}</div>
                       </div>
 
                       <div className="entity-stats">

@@ -3,6 +3,7 @@ import { CalendarDays } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/EmptyState';
 import type { PortalCourseDto } from '../../services/portalService';
+import { todayLocalIso } from '../../utils/date';
 import { evaluationTypeLabel } from '../../utils/portal';
 
 interface StudentEvaluationsPanelProps {
@@ -31,7 +32,7 @@ const formatDate = (value?: string | null): string => {
     .replace(/\.$/, '');
 };
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+const today = (): string => todayLocalIso();
 
 /** Calendario de evaluaciones de los cursos vigentes. */
 export const StudentEvaluationsPanel = ({ courses }: StudentEvaluationsPanelProps) => {

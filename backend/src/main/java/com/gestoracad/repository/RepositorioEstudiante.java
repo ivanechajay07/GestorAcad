@@ -51,6 +51,11 @@ public interface RepositorioEstudiante extends JpaRepository<Estudiante, Long> {
             + "SELECT m FROM Matricula m WHERE m.student = e AND m.section.period.id = :periodId AND m.active = true)")
     long countActiveWithoutEnrollmentInPeriod(@Param("periodId") Long periodId);
 
+    @Query("SELECT e FROM Estudiante e WHERE e.active = true AND NOT EXISTS ("
+            + "SELECT m FROM Matricula m WHERE m.student = e AND m.section.period.id = :periodId AND m.active = true) "
+            + "ORDER BY e.lastName ASC, e.firstName ASC")
+    List<Estudiante> findActiveWithoutEnrollmentInPeriod(@Param("periodId") Long periodId);
+
     long countByFacultyIdAndActiveTrue(Long facultyId);
 
     long countByCareerIdAndActiveTrue(Long careerId);

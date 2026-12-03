@@ -1,7 +1,9 @@
 package com.gestoracad.controller;
 
+import com.gestoracad.dto.DtoElegibilidadCurso;
 import com.gestoracad.dto.DtoRespuestaApi;
 import com.gestoracad.dto.DtoSeccion;
+import com.gestoracad.service.ServicioElegibilidadDocente;
 import com.gestoracad.service.ServicioSeccion;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -32,9 +35,12 @@ import java.util.List;
 public class ControladorSeccion {
 
     private final ServicioSeccion sectionService;
+    private final ServicioElegibilidadDocente eligibilityService;
 
-    public ControladorSeccion(ServicioSeccion sectionService) {
+    public ControladorSeccion(ServicioSeccion sectionService,
+                              ServicioElegibilidadDocente eligibilityService) {
         this.sectionService = sectionService;
+        this.eligibilityService = eligibilityService;
     }
 
     @GetMapping
@@ -42,6 +48,17 @@ public class ControladorSeccion {
     @Operation(summary = "Listar secciones")
     public ResponseEntity<DtoRespuestaApi<List<DtoSeccion>>> getAllSections() {
         return ResponseEntity.ok(DtoRespuestaApi.ok(sectionService.getAllSections(), "Secciones obtenidas exitosamente"));
+    }
+
+    @GetMapping("/eligible-teachers")
+    @PreAuthorize("hasAuthority('SECCION_VIEW')")
+    @Operation(summary = "Docentes elegibles para un curso",
+            description = "Ordena el claustro por afinidad de facultad y especialidad con la malla del curso")
+    public ResponseEntity<DtoRespuestaApi<DtoElegibilidadCurso>> getEligibleTeachers(
+            @RequestParam Long courseId) {
+        return ResponseEntity.ok(DtoRespuestaApi.ok(
+                eligibilityService.evaluarCurso(courseId),
+                "Docentes elegibles obtenidos"));
     }
 
     @GetMapping("/{id}")
