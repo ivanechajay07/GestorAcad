@@ -11,6 +11,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { DatePicker } from '../components/ui/DatePicker';
 import { SectionHeader } from '../components/ui/SectionHeader';
 import { FormSummary } from '../components/ui/FormSummary';
+import { Pagination } from '../components/ui/Pagination';
 import { DataTable } from '../components/ui/DataTable';
 import type { ActiveFilterChip, DataTableColumn, DataTableSort } from '../components/ui/DataTable';
 import { Toolbar } from '../components/ui/Toolbar';
@@ -227,11 +228,19 @@ export const AcademicPage: React.FC = () => {
 
   const [periodSort, setPeriodSort] = useState<DataTableSort | null>(null);
 
+  const [periodPage, setPeriodPage] = useState(1);
+
+  const [periodPageSize, setPeriodPageSize] = useState(10);
+
   const [courseSearch, setCourseSearch] = useState('');
 
   const [courseTypeFilter, setCourseTypeFilter] = useState('ALL');
 
   const [courseSort, setCourseSort] = useState<DataTableSort | null>(null);
+
+  const [coursePage, setCoursePage] = useState(1);
+
+  const [coursePageSize, setCoursePageSize] = useState(10);
 
   const [prereqCourse, setPrereqCourse] = useState<CourseDto | null>(null);
 
@@ -391,6 +400,32 @@ export const AcademicPage: React.FC = () => {
       return getText(a).localeCompare(getText(b), 'es', { sensitivity: 'base' }) * factor;
     });
   }, [courses, courseSearch, courseTypeFilter, courseSort]);
+
+  const periodTotalPages = Math.max(1, Math.ceil(filteredPeriods.length / periodPageSize));
+
+  const safePeriodPage = Math.min(periodPage, periodTotalPages);
+
+  const pagedPeriods = useMemo(
+    () => filteredPeriods.slice((safePeriodPage - 1) * periodPageSize, safePeriodPage * periodPageSize),
+    [filteredPeriods, safePeriodPage, periodPageSize]
+  );
+
+  const courseTotalPages = Math.max(1, Math.ceil(filteredCourses.length / coursePageSize));
+
+  const safeCoursePage = Math.min(coursePage, courseTotalPages);
+
+  const pagedCourses = useMemo(
+    () => filteredCourses.slice((safeCoursePage - 1) * coursePageSize, safeCoursePage * coursePageSize),
+    [filteredCourses, safeCoursePage, coursePageSize]
+  );
+
+  useEffect(() => {
+    setPeriodPage(1);
+  }, [periodSearch, periodSort]);
+
+  useEffect(() => {
+    setCoursePage(1);
+  }, [courseSearch, courseTypeFilter, courseSort]);
 
   const periodFilterChips = useMemo<ActiveFilterChip[]>(() => (
     periodSearch.trim()
@@ -757,7 +792,7 @@ export const AcademicPage: React.FC = () => {
               </Toolbar>
 
               <DataTable<AcademicPeriodDto>
-                rows={filteredPeriods}
+                rows={pagedPeriods}
                 rowKey={(period) => period.id ?? period.code}
                 tableClassName="table--periods"
                 sort={periodSort}
@@ -892,6 +927,18 @@ export const AcademicPage: React.FC = () => {
                 ] as DataTableColumn<AcademicPeriodDto>[]}
               />
 
+              <Pagination
+                page={safePeriodPage}
+                pageSize={periodPageSize}
+                total={filteredPeriods.length}
+                itemLabel="periodos"
+                onChange={setPeriodPage}
+                onPageSizeChange={(nextSize) => {
+                  setPeriodPageSize(nextSize);
+                  setPeriodPage(1);
+                }}
+              />
+
             </div>
 
           )}
@@ -946,7 +993,7 @@ export const AcademicPage: React.FC = () => {
               </Toolbar>
 
               <DataTable<CourseDto>
-                rows={filteredCourses}
+                rows={pagedCourses}
                 rowKey={(course) => course.id ?? course.code}
                 tableClassName="table--courses"
                 sort={courseSort}
@@ -1062,6 +1109,18 @@ export const AcademicPage: React.FC = () => {
                     ),
                   },
                 ] as DataTableColumn<CourseDto>[]}
+              />
+
+              <Pagination
+                page={safeCoursePage}
+                pageSize={coursePageSize}
+                total={filteredCourses.length}
+                itemLabel="cursos"
+                onChange={setCoursePage}
+                onPageSizeChange={(nextSize) => {
+                  setCoursePageSize(nextSize);
+                  setCoursePage(1);
+                }}
               />
 
             </div>

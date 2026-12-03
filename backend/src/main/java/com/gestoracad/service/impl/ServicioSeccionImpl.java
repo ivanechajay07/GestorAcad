@@ -164,7 +164,12 @@ public class ServicioSeccionImpl implements ServicioSeccion {
         entity.setCapacity(dto.getCapacity());
         entity.setShift(dto.getShift());
         entity.setClassroom(dto.getClassroom());
-        entity.setSchedule(dto.getSchedule());
+        // El horario resumido lo mantiene ServicioHorarioSeccion a partir de los
+        // bloques estructurados. Un formulario de sección sin horario no debe
+        // borrar el resumen ya sincronizado.
+        if (dto.getSchedule() != null && !dto.getSchedule().isBlank()) {
+            entity.setSchedule(dto.getSchedule());
+        }
     }
 
     /**

@@ -6,7 +6,7 @@ import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { EmptyState } from '../ui/EmptyState';
 import { SectionHeader } from '../ui/SectionHeader';
 import { FormSummary } from '../ui/FormSummary';
-import { TableFilterMobile, TableHeader, filterByKey, matchesFilter } from '../ui/TableFilters';
+import { Pagination } from '../ui/Pagination';
 import { SearchableSelect } from '../ui/SearchableSelect';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -23,31 +23,13 @@ import {
   academicFormatDate,
   academicInputStyle,
 } from './AcademicUi';
-import { Pencil, Plus, RefreshCw, Trash2, UserCheck } from 'lucide-react';
+import { Pencil, Plus, RefreshCw, Search, Trash2, UserCheck, X } from 'lucide-react';
 
 const emptyEnrollment = (): EnrollmentDto => ({
   studentId: 0,
   sectionId: 0,
   observation: '',
 });
-
-const ENROLLMENT_FILTERS = [
-  { key: 'student', label: 'Estudiante', placeholder: 'Nombre o código' },
-  { key: 'course', label: 'Curso', placeholder: 'Código o nombre' },
-  { key: 'section', label: 'Sección', placeholder: 'Código' },
-  { key: 'period', label: 'Periodo', placeholder: 'Periodo' },
-  { key: 'date', label: 'Fecha', placeholder: 'Fecha' },
-  { key: 'credits', label: 'Créditos', placeholder: 'Créditos' },
-  {
-    key: 'status',
-    label: 'Estado',
-    type: 'select' as const,
-    options: [
-      { value: 'MATRICULADO', label: 'Matriculado' },
-      { value: 'RETIRADO', label: 'Retirado' },
-    ],
-  },
-];
 
 export const EnrollmentsTab: React.FC = () => {
   const { hasPermission } = useAuth();
@@ -68,15 +50,11 @@ export const EnrollmentsTab: React.FC = () => {
   const [periodFilter, setPeriodFilter] = useState<number>(0);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({
-    student: '',
-    course: '',
-    section: '',
-    period: '',
-    date: '',
-    credits: '',
-    status: 'ALL',
-  });
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [tablePeriod, setTablePeriod] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -194,32 +172,44 @@ export const EnrollmentsTab: React.FC = () => {
     }
   };
 
+  const enrollmentPeriods = useMemo(
+    () => Array.from(new Set(enrollments.map((item) => item.periodCode).filter(Boolean) as string[]))
+      .sort((a, b) => b.localeCompare(a, 'es')),
+    [enrollments]
+  );
+
   const filteredEnrollments = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase();
     return enrollments.filter((enrollment) => {
       const status = enrollment.active === false || enrollment.status === 'RETIRADO' ? 'RETIRADO' : 'MATRICULADO';
-      return matchesFilter(`${enrollment.studentName} ${enrollment.studentCode}`, columnFilters.student)
-        && matchesFilter(`${enrollment.courseCode} ${enrollment.courseName}`, columnFilters.course)
-        && matchesFilter(enrollment.sectionCode, columnFilters.section)
-        && matchesFilter(enrollment.periodCode, columnFilters.period)
-        && matchesFilter(enrollment.enrollmentDate, columnFilters.date)
-        && matchesFilter(enrollment.credits, columnFilters.credits)
-        && (columnFilters.status === 'ALL' || status === columnFilters.status);
+      if (statusFilter !== 'ALL' && status !== statusFilter) return false;
+      if (tablePeriod !== 'ALL' && enrollment.periodCode !== tablePeriod) return false;
+      if (!term) return true;
+      return `${enrollment.studentName} ${enrollment.studentCode} ${enrollment.courseCode} ${enrollment.courseName} ${enrollment.sectionCode ?? ''} ${enrollment.periodCode ?? ''}`
+        .toLocaleLowerCase()
+        .includes(term);
     });
-  }, [enrollments, columnFilters]);
+  }, [enrollments, search, statusFilter, tablePeriod]);
 
-  const hasColumnFilters = Object.entries(columnFilters).some(([key, value]) => (
-    key === 'status' ? value !== 'ALL' : value.trim() !== ''
-  ));
+  const hasColumnFilters = Boolean(search.trim()) || statusFilter !== 'ALL' || tablePeriod !== 'ALL';
 
-  const resetColumnFilters = () => setColumnFilters({
-    student: '',
-    course: '',
-    section: '',
-    period: '',
-    date: '',
-    credits: '',
-    status: 'ALL',
-  });
+  const resetColumnFilters = () => {
+    setSearch('');
+    setStatusFilter('ALL');
+    setTablePeriod('ALL');
+    setPage(1);
+  };
+
+  const totalPages = Math.max(1, Math.ceil(filteredEnrollments.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedEnrollments = useMemo(
+    () => filteredEnrollments.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredEnrollments, safePage, pageSize]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, tablePeriod]);
 
   if (loading) {
     return <LoadingSpinner message="Consultando matrículas..." />;
@@ -237,20 +227,55 @@ export const EnrollmentsTab: React.FC = () => {
         description="Estudiantes inscritos por sección y periodo."
         aside={
           <>
-            {hasColumnFilters && (
-              <Button variant="ghost" size="sm" onClick={resetColumnFilters}>Limpiar filtros</Button>
-            )}
             <Button variant="secondary" size="sm" onClick={reload} leftIcon={<RefreshCw size={15} />}>Actualizar</Button>
             {canCreate && <Button size="sm" onClick={openModal} leftIcon={<Plus size={15} />}>Nueva Matrícula</Button>}
           </>
         }
       />
 
-      <TableFilterMobile
-        filters={ENROLLMENT_FILTERS}
-        values={columnFilters}
-        onChange={(key, value) => setColumnFilters((current) => ({ ...current, [key]: value }))}
-      />
+      <div className="enrollment-toolbar">
+        <div className="enrollment-toolbar__search">
+          <Search size={15} color="var(--text-muted)" aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar estudiante, curso, sección o periodo..."
+            aria-label="Buscar matrícula"
+          />
+          {search && (
+            <button type="button" onClick={() => setSearch('')} aria-label="Limpiar búsqueda">
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <div className="enrollment-toolbar__filters">
+          <Select
+            style={{ ...academicInputStyle, width: 'auto' }}
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+            aria-label="Filtrar matrículas por estado"
+          >
+            <option value="ALL">Todos los estados</option>
+            <option value="MATRICULADO">Matriculadas</option>
+            <option value="RETIRADO">Retiradas</option>
+          </Select>
+          <Select
+            style={{ ...academicInputStyle, width: 'auto' }}
+            value={tablePeriod}
+            onChange={(event) => setTablePeriod(event.target.value)}
+            aria-label="Filtrar matrículas por periodo"
+          >
+            <option value="ALL">Todos los periodos</option>
+            {enrollmentPeriods.map((code) => (
+              <option key={code} value={code}>{code}</option>
+            ))}
+          </Select>
+          {hasColumnFilters && (
+            <Button variant="ghost" size="sm" onClick={resetColumnFilters}>Limpiar filtros</Button>
+          )}
+        </div>
+      </div>
 
       <div className="data-table-wrap" role="region" aria-label="Tabla de datos" tabIndex={0}>
         <table className="data-table data-table--stack">
@@ -264,22 +289,20 @@ export const EnrollmentsTab: React.FC = () => {
           <col style={{ width: '9%' }} />
           <col style={{ width: '12%' }} />
           </colgroup>
-          <TableHeader
-              columns={[
-                { key: 'student', label: 'Estudiante', filter: filterByKey(ENROLLMENT_FILTERS, 'student') },
-                { key: 'course', label: 'Curso', filter: filterByKey(ENROLLMENT_FILTERS, 'course') },
-                { key: 'section', label: 'Sección', filter: filterByKey(ENROLLMENT_FILTERS, 'section') },
-                { key: 'period', label: 'Periodo', filter: filterByKey(ENROLLMENT_FILTERS, 'period') },
-                { key: 'date', label: 'Fecha', filter: filterByKey(ENROLLMENT_FILTERS, 'date') },
-                { key: 'credits', label: 'Créditos', filter: filterByKey(ENROLLMENT_FILTERS, 'credits') },
-                { key: 'status', label: 'Estado', filter: filterByKey(ENROLLMENT_FILTERS, 'status') },
-                { key: 'actions', label: 'Acciones', align: 'center' },
-              ]}
-              values={columnFilters}
-              onChange={(key, value) => setColumnFilters((current) => ({ ...current, [key]: value }))}
-            />
+          <thead>
+            <tr>
+              <th scope="col">Estudiante</th>
+              <th scope="col">Curso</th>
+              <th scope="col">Sección</th>
+              <th scope="col">Periodo</th>
+              <th scope="col">Fecha</th>
+              <th scope="col">Créditos</th>
+              <th scope="col">Estado</th>
+              <th scope="col" style={{ textAlign: 'center' }}>Acciones</th>
+            </tr>
+          </thead>
           <tbody>
-            {filteredEnrollments.map((enrollment) => (
+            {pagedEnrollments.map((enrollment) => (
               <tr key={enrollment.id}>
                 <td>{enrollment.studentName} <span className="cell-mono">({enrollment.studentCode})</span></td>
                 <td><span className="cell-mono">{enrollment.courseCode}</span> · {enrollment.courseName}</td>
@@ -332,6 +355,20 @@ export const EnrollmentsTab: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {!loading && filteredEnrollments.length > 0 && (
+        <Pagination
+          page={safePage}
+          pageSize={pageSize}
+          total={filteredEnrollments.length}
+          itemLabel="matrículas"
+          onChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+        />
+      )}
 
       {modalOpen && (
         <AcademicModal

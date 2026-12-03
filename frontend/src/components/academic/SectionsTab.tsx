@@ -11,6 +11,7 @@ import {
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { SectionHeader } from '../ui/SectionHeader';
 import { FormSummary } from '../ui/FormSummary';
+import { Pagination } from '../ui/Pagination';
 import { Toolbar } from '../ui/Toolbar';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -76,6 +77,8 @@ export const SectionsTab: React.FC = () => {
   const [sectionQuery, setSectionQuery] = useState('');
   const [periodFilter, setPeriodFilter] = useState<string>('ALL');
   const [sectionSort, setSectionSort] = useState<DataTableSort | null>({ key: 'course', direction: 'asc' });
+  const [sectionPage, setSectionPage] = useState(1);
+  const [sectionPageSize, setSectionPageSize] = useState(10);
   const [scheduleSection, setScheduleSection] = useState<SectionDto | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -192,6 +195,17 @@ export const SectionsTab: React.FC = () => {
     });
   }, [sections, sectionQuery, periodFilter, sectionSort]);
 
+  const sectionTotalPages = Math.max(1, Math.ceil(visibleSections.length / sectionPageSize));
+  const safeSectionPage = Math.min(sectionPage, sectionTotalPages);
+  const pagedSections = useMemo(
+    () => visibleSections.slice((safeSectionPage - 1) * sectionPageSize, safeSectionPage * sectionPageSize),
+    [visibleSections, safeSectionPage, sectionPageSize]
+  );
+
+  useEffect(() => {
+    setSectionPage(1);
+  }, [sectionQuery, periodFilter, sectionSort]);
+
   const activeFilters = useMemo<ActiveFilterChip[]>(() => {
     const chips: ActiveFilterChip[] = [];
     if (sectionQuery.trim()) {
@@ -272,7 +286,7 @@ export const SectionsTab: React.FC = () => {
       </Toolbar>
 
       <DataTable
-        rows={visibleSections}
+        rows={pagedSections}
         rowKey={(section) => section.id ?? `${section.courseId}-${section.code}`}
         sort={sectionSort}
         onSortChange={setSectionSort}
@@ -345,7 +359,25 @@ export const SectionsTab: React.FC = () => {
             key: 'schedule',
             label: 'Horario',
             className: 'cell-nowrap',
-            render: (section) => section.schedule || '—',
+            render: (section) => (
+              <button
+                type="button"
+                className={`schedule-cell${section.schedule ? '' : ' is-empty'}`}
+                title={section.schedule ? 'Ver o editar horario' : 'Agregar horario'}
+                aria-label={
+                  section.schedule
+                    ? `Horario de ${section.courseCode}-${section.code}: ${section.schedule}`
+                    : `Agregar horario a ${section.courseCode}-${section.code}`
+                }
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setScheduleSection(section);
+                }}
+              >
+                <CalendarClock size={13} aria-hidden="true" />
+                <span>{section.schedule || 'Agregar horario'}</span>
+              </button>
+            ),
           },
           {
             key: 'active',
@@ -384,6 +416,18 @@ export const SectionsTab: React.FC = () => {
             ),
           },
         ] satisfies DataTableColumn<SectionDto>[]}
+      />
+
+      <Pagination
+        page={safeSectionPage}
+        pageSize={sectionPageSize}
+        total={visibleSections.length}
+        itemLabel="secciones"
+        onChange={setSectionPage}
+        onPageSizeChange={(nextSize) => {
+          setSectionPageSize(nextSize);
+          setSectionPage(1);
+        }}
       />
 
       {modalOpen && (

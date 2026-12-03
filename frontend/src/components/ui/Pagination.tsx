@@ -40,41 +40,14 @@ export const Pagination: React.FC<PaginationProps> = ({
     return pages;
   };
 
-  const navButton = (disabled: boolean): React.CSSProperties => ({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-sm)',
-    border: '1px solid var(--border-light)',
-    background: 'var(--bg-surface-elevated)',
-    color: disabled ? 'var(--text-muted)' : 'var(--text-main)',
-    cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? 0.5 : 1,
-  });
-
   return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '12px',
-        flexWrap: 'wrap',
-        marginTop: '16px',
-        paddingTop: '14px',
-        borderTop: '1px solid var(--border-light)',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-          Mostrando <strong style={{ color: 'var(--text-secondary)' }}>{from}–{to}</strong> de{' '}
-          <strong style={{ color: 'var(--text-secondary)' }}>{total}</strong> {itemLabel}
+    <div className="pagination">
+      <div className="pagination__summary">
+        <span>
+          Mostrando <strong>{from}–{to}</strong> de <strong>{total}</strong> {itemLabel}
         </span>
-
         {onPageSizeChange && (
-          <label className="pagination-size">
+          <label className="pagination__size">
             <span>Por página</span>
             <select
               aria-label="Registros por página"
@@ -97,39 +70,29 @@ export const Pagination: React.FC<PaginationProps> = ({
         )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+      <nav className="pagination__pages" aria-label="Paginación">
         <button
           type="button"
+          className="pagination__nav"
           aria-label="Página anterior"
           disabled={page <= 1}
           onClick={() => onChange(page - 1)}
-          style={navButton(page <= 1)}
         >
           <ChevronLeft size={16} />
         </button>
 
         {buildPages().map((p, index) =>
           p === '...' ? (
-            <span key={`gap-${index}`} style={{ padding: '0 4px', color: 'var(--text-muted)' }}>
+            <span key={`gap-${index}`} className="pagination__ellipsis" aria-hidden="true">
               …
             </span>
           ) : (
             <button
               key={p}
               type="button"
+              className={`pagination__page${p === page ? ' is-active' : ''}`}
+              aria-current={p === page ? 'page' : undefined}
               onClick={() => onChange(p)}
-              style={{
-                minWidth: 32,
-                height: 32,
-                padding: '0 8px',
-                borderRadius: 'var(--radius-sm)',
-                border: p === page ? '1px solid var(--primary)' : '1px solid var(--border-light)',
-                background: p === page ? 'var(--primary)' : 'var(--bg-surface-elevated)',
-                color: p === page ? 'var(--primary-contrast)' : 'var(--text-main)',
-                cursor: 'pointer',
-                fontSize: 'var(--text-sm)',
-                fontWeight: 600,
-              }}
             >
               {p}
             </button>
@@ -138,14 +101,14 @@ export const Pagination: React.FC<PaginationProps> = ({
 
         <button
           type="button"
+          className="pagination__nav"
           aria-label="Página siguiente"
           disabled={page >= totalPages}
           onClick={() => onChange(page + 1)}
-          style={navButton(page >= totalPages)}
         >
           <ChevronRight size={16} />
         </button>
-      </div>
+      </nav>
     </div>
   );
 };

@@ -12,6 +12,7 @@ import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { EmptyState } from '../ui/EmptyState';
 import { SectionHeader } from '../ui/SectionHeader';
 import { FormSummary } from '../ui/FormSummary';
+import { Pagination } from '../ui/Pagination';
 import { Toolbar } from '../ui/Toolbar';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -71,6 +72,8 @@ export const StudyPlansTab: React.FC = () => {
   const [planSnapshot, setPlanSnapshot] = useState('');
   const [planQuery, setPlanQuery] = useState('');
   const [planSort, setPlanSort] = useState<DataTableSort | null>({ key: 'code', direction: 'asc' });
+  const [planPage, setPlanPage] = useState(1);
+  const [planPageSize, setPlanPageSize] = useState(8);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -247,6 +250,17 @@ export const StudyPlansTab: React.FC = () => {
     });
   }, [plans, planQuery, planSort]);
 
+  const planTotalPages = Math.max(1, Math.ceil(visiblePlans.length / planPageSize));
+  const safePlanPage = Math.min(planPage, planTotalPages);
+  const pagedPlans = useMemo(
+    () => visiblePlans.slice((safePlanPage - 1) * planPageSize, safePlanPage * planPageSize),
+    [visiblePlans, safePlanPage, planPageSize]
+  );
+
+  useEffect(() => {
+    setPlanPage(1);
+  }, [planQuery, planSort]);
+
   const planFilters = useMemo<ActiveFilterChip[]>(() => {
     if (!planQuery.trim()) return [];
     return [
@@ -300,7 +314,7 @@ export const StudyPlansTab: React.FC = () => {
       </Toolbar>
 
       <DataTable
-        rows={visiblePlans}
+        rows={pagedPlans}
         rowKey={(plan) => plan.id ?? plan.code}
         sort={planSort}
         onSortChange={setPlanSort}
@@ -400,6 +414,18 @@ export const StudyPlansTab: React.FC = () => {
             ),
           },
         ] satisfies DataTableColumn<StudyPlanDto>[]}
+      />
+
+      <Pagination
+        page={safePlanPage}
+        pageSize={planPageSize}
+        total={visiblePlans.length}
+        itemLabel="planes"
+        onChange={setPlanPage}
+        onPageSizeChange={(nextSize) => {
+          setPlanPageSize(nextSize);
+          setPlanPage(1);
+        }}
       />
 
       {planModal && (
