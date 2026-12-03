@@ -46,6 +46,12 @@ const collectOptions = (children: React.ReactNode, options: SearchableSelectOpti
     }
     if (child.type === React.Fragment) {
       collectOptions((child.props as { children?: React.ReactNode }).children, options);
+      return;
+    }
+    // Los <optgroup> agrupan opciones en formularios de docentes/cursos. El
+    // selector visible debe aplanarlas para poder mostrarlas y buscarlas.
+    if (child.type === 'optgroup') {
+      collectOptions((child.props as { children?: React.ReactNode }).children, options);
     }
   });
 };

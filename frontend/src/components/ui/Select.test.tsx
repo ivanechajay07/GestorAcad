@@ -84,6 +84,31 @@ describe('Select', () => {
     expect(document.querySelector('.searchable-select__popover')).toBeNull();
   });
 
+  it('muestra y permite elegir opciones agrupadas en optgroup', () => {
+    const onChange = vi.fn();
+    act(() => root.render(
+      <Select value="" onChange={onChange}>
+        <option value="">— Sin asignar —</option>
+        <optgroup label="Coincide por facultad">
+          <option value="1">Carlos Santana · Ingeniería</option>
+          <option value="2">Elena Vargas · Ingeniería</option>
+        </optgroup>
+        <optgroup label="Otras áreas">
+          <option value="3">Rosa Huamán · Salud</option>
+        </optgroup>
+      </Select>
+    ));
+
+    openTrigger();
+    const options = Array.from(document.querySelectorAll<HTMLButtonElement>('.searchable-select__option'));
+    expect(options).toHaveLength(4);
+    expect(options[1].textContent).toContain('Carlos Santana');
+
+    act(() => options[3].click());
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].target.value).toBe('3');
+  });
+
   it('permite elegir con el teclado desde el buscador', () => {
     const onChange = vi.fn();
     act(() => root.render(
