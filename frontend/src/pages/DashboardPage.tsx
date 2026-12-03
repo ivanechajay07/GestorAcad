@@ -33,6 +33,7 @@ import {
   Calendar,
   Camera,
   GraduationCap,
+  Inbox,
   Layers,
   Lock,
   MapPin,
@@ -265,6 +266,10 @@ export const DashboardPage: React.FC = () => {
   const studentPortal = isStudent ? (portalData as StudentPortalDto | null) : null;
   const teacherPortal = isTeacher ? (portalData as TeacherPortalDto | null) : null;
   const studentCourses: PortalCourseDto[] = studentPortal?.courses.slice(0, 4) ?? [];
+  const studentPlan = studentPortal?.plan ?? null;
+  const studentPlanProgress = Math.max(0, Math.min(100, Math.round(studentPlan?.progressPercent ?? 0)));
+  const studentPlanCredits = studentPlan?.totalCredits ?? 0;
+  const studentMinimumGrade = studentPortal?.minimumGrade ?? 12;
   const teacherSections: TeacherSectionDto[] = teacherPortal?.sections.slice(0, 4) ?? [];
   const teacherStudentCount = (teacherPortal?.sections ?? []).reduce((total, section) => total + section.students, 0);
   const teacherEvaluationCount = (teacherPortal?.sections ?? []).reduce((total, section) => total + section.evaluations, 0);
@@ -621,42 +626,108 @@ export const DashboardPage: React.FC = () => {
             </Card>
           ) : studentPortal ? (
             <>
-              <div className="dash-role-stats">
-                <div className="dash-role-stat">
-                  <span>Ciclo actual</span>
-                  <strong>{studentPortal.currentCycle}</strong>
+              <div className="dash-student-hero">
+                <div
+                  className="dash-student-hero__ring"
+                  style={{ background: `conic-gradient(var(--primary) ${studentPlanProgress * 3.6}deg, var(--bg-surface-elevated) 0deg)` }}
+                  role="img"
+                  aria-label={`Avance del plan de estudios: ${studentPlanProgress}%`}
+                >
+                  <span>
+                    <strong>{studentPlanProgress}%</strong>
+                    <small>avance</small>
+                  </span>
                 </div>
-                <div className="dash-role-stat">
-                  <span>Créditos aprobados</span>
-                  <strong>{formatCount(studentPortal.approvedCredits)}</strong>
-                </div>
-                <div className="dash-role-stat">
-                  <span>Promedio ponderado</span>
-                  <strong>{Number(studentPortal.weightedAverage ?? 0).toFixed(2)}</strong>
-                </div>
-                <div className="dash-role-stat">
-                  <span>Cursos matriculados</span>
-                  <strong>{studentPortal.courses.length}</strong>
+                <div className="dash-student-hero__body">
+                  <div className="dash-student-hero__head">
+                    <strong>{studentPlan?.name ?? 'Avance curricular'}</strong>
+                    <Badge variant="outline" size="sm">{studentPortal.condition}</Badge>
+                  </div>
+                  <p>
+                    {formatCount(studentPortal.approvedCredits)} de {formatCount(studentPlanCredits)} créditos aprobados
+                    {studentPortal.career ? ` · ${studentPortal.career}` : ''}
+                  </p>
+                  <div className="dash-student-hero__bar" aria-hidden="true">
+                    <span style={{ width: `${studentPlanProgress}%` }} />
+                  </div>
+                  <div className="dash-student-hero__actions">
+                    <Link to="/my-progress?view=cursos" className="dash-quick-link">
+                      <BookOpen size={14} aria-hidden="true" /> Cursos
+                    </Link>
+                    <Link to="/my-progress?view=historial" className="dash-quick-link">
+                      <TrendingUp size={14} aria-hidden="true" /> Historial
+                    </Link>
+                    <Link to="/my-progress?view=horario" className="dash-quick-link">
+                      <Calendar size={14} aria-hidden="true" /> Horario
+                    </Link>
+                    <Link to="/my-progress?view=bandeja" className="dash-quick-link">
+                      <Inbox size={14} aria-hidden="true" /> Bandeja
+                    </Link>
+                  </div>
                 </div>
               </div>
+
+              <div className="dash-role-stats">
+                <Link to="/my-progress?view=cursos" className="dash-role-stat">
+                  <span className="dash-role-stat__label"><Layers size={13} aria-hidden="true" /> Ciclo actual</span>
+                  <strong>{studentPortal.currentCycle}</strong>
+                  <small className="dash-role-stat__hint">Cursos del ciclo</small>
+                </Link>
+                <Link to="/my-progress?view=historial" className="dash-role-stat">
+                  <span className="dash-role-stat__label"><GraduationCap size={13} aria-hidden="true" /> Créditos aprobados</span>
+                  <strong>{formatCount(studentPortal.approvedCredits)}</strong>
+                  <small className="dash-role-stat__hint">Ver historial</small>
+                </Link>
+                <Link to="/my-progress?view=historial" className="dash-role-stat">
+                  <span className="dash-role-stat__label"><TrendingUp size={13} aria-hidden="true" /> Promedio ponderado</span>
+                  <strong>{Number(studentPortal.weightedAverage ?? 0).toFixed(2)}</strong>
+                  <small className="dash-role-stat__hint">Evolución por periodo</small>
+                </Link>
+                <Link to="/my-progress?view=cursos" className="dash-role-stat">
+                  <span className="dash-role-stat__label"><BookOpen size={13} aria-hidden="true" /> Cursos matriculados</span>
+                  <strong>{studentPortal.courses.length}</strong>
+                  <small className="dash-role-stat__hint">Ver mis cursos</small>
+                </Link>
+              </div>
+
               <div className="dash-role-list">
-                {studentCourses.length > 0 ? studentCourses.map((course) => (
-                  <Link
-                    key={`${course.periodCode}-${course.courseCode}-${course.sectionCode}`}
-                    to="/my-progress"
-                    className="dash-role-row"
-                  >
-                    <span className="dash-role-row__icon"><BookOpen size={16} aria-hidden="true" /></span>
-                    <div className="dash-role-row__copy">
-                      <strong>{course.courseName}</strong>
-                      <small>{course.courseCode} · Sección {course.sectionCode} · {course.periodCode}</small>
-                    </div>
-                    <div className="dash-role-row__meta">
-                      <strong>{course.average != null ? course.average.toFixed(2) : '—'}</strong>
-                      <small>Promedio</small>
-                    </div>
-                  </Link>
-                )) : (
+                {studentCourses.length > 0 ? studentCourses.map((course) => {
+                  const hasAverage = course.average != null;
+                  const tone = !hasAverage
+                    ? 'pending'
+                    : course.average! >= studentMinimumGrade
+                      ? 'good'
+                      : 'risk';
+                  const attendanceTotal = course.present + course.absent + course.late;
+                  const attendanceRate = attendanceTotal > 0
+                    ? Math.round((course.present / attendanceTotal) * 100)
+                    : null;
+                  return (
+                    <Link
+                      key={`${course.periodCode}-${course.courseCode}-${course.sectionCode}`}
+                      to="/my-progress?view=cursos"
+                      className={`dash-role-row dash-role-row--${tone}`}
+                    >
+                      <span className="dash-role-row__icon"><BookOpen size={16} aria-hidden="true" /></span>
+                      <div className="dash-role-row__copy">
+                        <strong>{course.courseName}</strong>
+                        <small>
+                          {course.courseCode} · Sec. {course.sectionCode} · {course.periodCode}
+                          {course.teacherName ? ` · ${course.teacherName}` : ''}
+                        </small>
+                      </div>
+                      <div className="dash-role-row__meta">
+                        <strong className={`dash-course-pill is-${tone}`}>
+                          {hasAverage ? course.average!.toFixed(2) : 'Sin nota'}
+                        </strong>
+                        <small>
+                          {attendanceRate != null ? `${attendanceRate}% asistencia` : 'Promedio'}
+                        </small>
+                      </div>
+                      <ArrowRight className="dash-role-row__arrow" size={15} aria-hidden="true" />
+                    </Link>
+                  );
+                }) : (
                   <div className="dash-role-empty">
                     <BookOpen size={18} aria-hidden="true" />
                     <span>Aún no tienes cursos matriculados en el periodo actual.</span>

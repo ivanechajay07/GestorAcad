@@ -415,82 +415,79 @@ export const RequestsPage: React.FC = () => {
                 const statusKey = request.status.toLowerCase();
                 return (
                   <article className={`request-card is-${statusKey}`} key={request.id}>
-                    <span className="request-card__rail" aria-hidden="true" />
-                    <div className="request-card__content">
+                    <div className="request-card__main">
                       <header className="request-card__head">
-                        <div className="request-card__title">
-                          <Badge
-                            variant={TYPE_VARIANTS[request.type as keyof typeof TYPE_VARIANTS] ?? 'outline'}
-                            size="sm"
-                          >
-                            {TYPE_LABELS[request.type] ?? request.type}
-                          </Badge>
-                          <strong>
-                            {request.courseCode
-                              ? `${request.courseCode}-${request.sectionCode ?? ''} · ${request.courseName ?? ''}`
-                              : 'Solicitud académica'}
-                          </strong>
-                          <span className="request-card__date">
-                            <Calendar size={13} aria-hidden="true" />
-                            {formatDateTime(request.createdAt)}
-                          </span>
-                        </div>
                         <Badge
-                          variant={STATUS_VARIANTS[request.status as keyof typeof STATUS_VARIANTS] ?? 'outline'}
+                          variant={TYPE_VARIANTS[request.type as keyof typeof TYPE_VARIANTS] ?? 'outline'}
                           size="sm"
                         >
-                          {STATUS_LABELS[request.status] ?? request.status}
+                          {TYPE_LABELS[request.type] ?? request.type}
                         </Badge>
+                        <strong className="request-card__course">
+                          {request.courseCode
+                            ? `${request.courseCode}-${request.sectionCode ?? ''} · ${request.courseName ?? ''}`
+                            : 'Solicitud académica'}
+                        </strong>
+                        <span className="request-card__date">
+                          <Calendar size={12} aria-hidden="true" />
+                          {formatDateTime(request.createdAt)}
+                        </span>
                       </header>
 
-                      <div className="request-card__meta">
-                        <div>
-                          <span>Estudiante</span>
+                      <div className="request-card__facts">
+                        <span className="request-card__fact">
                           <strong>{request.studentName}</strong>
-                          <small>{request.studentCode}</small>
-                        </div>
+                          <span className="request-card__sep">·</span>
+                          {request.studentCode}
+                        </span>
                         {request.periodCode && (
-                          <div>
-                            <span>Periodo</span>
-                            <strong>{request.periodCode}</strong>
-                          </div>
+                          <span className="request-card__fact">
+                            Periodo <strong>{request.periodCode}</strong>
+                          </span>
                         )}
                         {request.targetSectionCode && (
-                          <div>
-                            <span>Sección destino</span>
-                            <strong>{request.targetSectionCode}</strong>
-                            <small>{request.targetCourseCode ?? '—'}</small>
-                          </div>
+                          <span className="request-card__fact">
+                            Sección destino <strong>{request.targetSectionCode}</strong>
+                            <span className="request-card__sep">·</span>
+                            {request.targetCourseCode ?? '—'}
+                          </span>
                         )}
                       </div>
 
-                      <div className="request-card__detail">
-                        <div>
-                          <span className="request-card__label">Motivo</span>
-                          <p>{request.reason}</p>
-                        </div>
-                        {request.response && (
-                          <div>
-                            <span className="request-card__label">Respuesta</span>
-                            <p>{request.response}</p>
-                          </div>
-                        )}
-                      </div>
-
-                      <footer className="request-card__footer">
-                        <span>
-                          {request.resolvedAt
-                            ? `Resuelta el ${formatDateTime(request.resolvedAt)}${request.resolvedBy ? ` · ${request.resolvedBy}` : ''}`
-                            : 'Pendiente de decisión académica'}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant={request.status === 'PENDIENTE' ? 'primary' : 'secondary'}
-                          onClick={() => openRequest(request)}
+                      <p className="request-card__reason" title={request.reason}>
+                        <span className="request-card__label">Motivo</span>
+                        <span className="request-card__text">{request.reason}</span>
+                      </p>
+                      {request.response && (
+                        <p
+                          className="request-card__reason request-card__reason--answer"
+                          title={request.response}
                         >
-                          {request.status === 'PENDIENTE' ? 'Resolver' : 'Ver detalle'}
-                        </Button>
-                      </footer>
+                          <span className="request-card__label">Respuesta</span>
+                          <span className="request-card__text">{request.response}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="request-card__side">
+                      <Badge
+                        variant={STATUS_VARIANTS[request.status as keyof typeof STATUS_VARIANTS] ?? 'outline'}
+                        size="sm"
+                      >
+                        {STATUS_LABELS[request.status] ?? request.status}
+                      </Badge>
+                      <span className="request-card__stamp">
+                        {request.resolvedAt
+                          ? `Resuelta el ${formatDateTime(request.resolvedAt)}${request.resolvedBy ? ` · ${request.resolvedBy}` : ''}`
+                          : 'Pendiente de decisión académica'}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant={request.status === 'PENDIENTE' ? 'primary' : 'secondary'}
+                        onClick={() => openRequest(request)}
+                      >
+                        {request.status === 'PENDIENTE' ? 'Resolver' : 'Ver detalle'}
+                      </Button>
                     </div>
                   </article>
                 );

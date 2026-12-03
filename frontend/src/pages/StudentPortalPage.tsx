@@ -1177,52 +1177,98 @@ export const StudentPortalPage: React.FC = () => {
                   </Badge>
                 }
               />
-              <div className="student-inbox-tabs" role="tablist" aria-label="Bandeja del estudiante">
-                <button
-                  type="button"
-                  role="tab"
-                  id={INBOX_TAB_IDS.comunicados}
-                  aria-controls={INBOX_PANEL_IDS.comunicados}
-                  aria-selected={inboxTab === 'comunicados'}
-                  tabIndex={inboxTab === 'comunicados' ? 0 : -1}
-                  className={`student-inbox-tab${inboxTab === 'comunicados' ? ' is-active' : ''}`}
-                  onClick={() => changeInboxTab('comunicados')}
-                  onKeyDown={(event) => handleInboxTabKeyDown(event, 'comunicados')}
-                >
-                  <Megaphone size={15} /> Comunicados
-                  {announcements.length > 0 && <span>{announcements.length}</span>}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id={INBOX_TAB_IDS.notificaciones}
-                  aria-controls={INBOX_PANEL_IDS.notificaciones}
-                  aria-selected={inboxTab === 'notificaciones'}
-                  tabIndex={inboxTab === 'notificaciones' ? 0 : -1}
-                  className={`student-inbox-tab${inboxTab === 'notificaciones' ? ' is-active' : ''}`}
-                  onClick={() => changeInboxTab('notificaciones')}
-                  onKeyDown={(event) => handleInboxTabKeyDown(event, 'notificaciones')}
-                >
-                  <Inbox size={15} /> Notificaciones
-                  {unreadNotifications > 0 && <span>{unreadNotifications}</span>}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id={INBOX_TAB_IDS.mensajes}
-                  aria-controls={INBOX_PANEL_IDS.mensajes}
-                  aria-selected={inboxTab === 'mensajes'}
-                  tabIndex={inboxTab === 'mensajes' ? 0 : -1}
-                  className={`student-inbox-tab${inboxTab === 'mensajes' ? ' is-active' : ''}`}
-                  onClick={() => changeInboxTab('mensajes')}
-                  onKeyDown={(event) => handleInboxTabKeyDown(event, 'mensajes')}
-                >
-                  <MessageSquare size={15} /> Mensajes
-                  {conversations.reduce((sum, item) => sum + item.unreadCount, 0) > 0 && (
-                    <span>{conversations.reduce((sum, item) => sum + item.unreadCount, 0)}</span>
-                  )}
-                </button>
-              </div>
+              <div className="student-inbox">
+                <div className="student-inbox__tabs" role="tablist" aria-label="Bandeja del estudiante">
+                  <button
+                    type="button"
+                    role="tab"
+                    id={INBOX_TAB_IDS.comunicados}
+                    aria-controls={INBOX_PANEL_IDS.comunicados}
+                    aria-selected={inboxTab === 'comunicados'}
+                    tabIndex={inboxTab === 'comunicados' ? 0 : -1}
+                    className={`student-inbox-tab${inboxTab === 'comunicados' ? ' is-active' : ''}`}
+                    onClick={() => changeInboxTab('comunicados')}
+                    onKeyDown={(event) => handleInboxTabKeyDown(event, 'comunicados')}
+                  >
+                    <span className="student-inbox-tab__icon" aria-hidden="true">
+                      <Megaphone size={17} />
+                    </span>
+                    <span className="student-inbox-tab__body">
+                      <span className="student-inbox-tab__label">Comunicados</span>
+                      <span className="student-inbox-tab__hint">
+                        {unreadAnnouncements > 0
+                          ? `${unreadAnnouncements} sin leer`
+                          : announcements.length > 0
+                            ? `${announcements.length} publicados`
+                            : 'Sin novedades'}
+                      </span>
+                    </span>
+                    {announcements.length > 0 && (
+                      <span className="student-inbox-tab__count">{announcements.length}</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id={INBOX_TAB_IDS.notificaciones}
+                    aria-controls={INBOX_PANEL_IDS.notificaciones}
+                    aria-selected={inboxTab === 'notificaciones'}
+                    tabIndex={inboxTab === 'notificaciones' ? 0 : -1}
+                    className={`student-inbox-tab${inboxTab === 'notificaciones' ? ' is-active' : ''}`}
+                    onClick={() => changeInboxTab('notificaciones')}
+                    onKeyDown={(event) => handleInboxTabKeyDown(event, 'notificaciones')}
+                  >
+                    <span className="student-inbox-tab__icon" aria-hidden="true">
+                      <Inbox size={17} />
+                    </span>
+                    <span className="student-inbox-tab__body">
+                      <span className="student-inbox-tab__label">Notificaciones</span>
+                      <span className="student-inbox-tab__hint">
+                        {unreadNotifications > 0
+                          ? `${unreadNotifications} sin leer`
+                          : notifications.length > 0
+                            ? 'Todo leído'
+                            : 'Sin novedades'}
+                      </span>
+                    </span>
+                    {notifications.length > 0 && (
+                      <span className="student-inbox-tab__count">
+                        {unreadNotifications > 0 ? unreadNotifications : notifications.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id={INBOX_TAB_IDS.mensajes}
+                    aria-controls={INBOX_PANEL_IDS.mensajes}
+                    aria-selected={inboxTab === 'mensajes'}
+                    tabIndex={inboxTab === 'mensajes' ? 0 : -1}
+                    className={`student-inbox-tab${inboxTab === 'mensajes' ? ' is-active' : ''}`}
+                    onClick={() => changeInboxTab('mensajes')}
+                    onKeyDown={(event) => handleInboxTabKeyDown(event, 'mensajes')}
+                  >
+                    <span className="student-inbox-tab__icon" aria-hidden="true">
+                      <MessageSquare size={17} />
+                    </span>
+                    <span className="student-inbox-tab__body">
+                      <span className="student-inbox-tab__label">Mensajes</span>
+                      <span className="student-inbox-tab__hint">
+                        {unreadMessages > 0
+                          ? `${unreadMessages} sin leer`
+                          : conversations.length > 0
+                            ? `${conversations.length} conversaciones`
+                            : 'Sin conversaciones'}
+                      </span>
+                    </span>
+                    {conversations.length > 0 && (
+                      <span className="student-inbox-tab__count">
+                        {unreadMessages > 0 ? unreadMessages : conversations.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+                <div className="student-inbox__panels">
               <div
                 id={INBOX_PANEL_IDS.comunicados}
                 role="tabpanel"
@@ -1275,6 +1321,8 @@ export const StudentPortalPage: React.FC = () => {
                   onDownloadAttachment={downloadMessageAttachment}
                   sendingAttachment={messageAttachmentSending}
                 />
+              </div>
+                </div>
               </div>
             </section>
           )}

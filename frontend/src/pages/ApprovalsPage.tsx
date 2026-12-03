@@ -259,63 +259,75 @@ export const ApprovalsPage: React.FC = () => {
                 : null;
               return (
                 <li className={`approval-card is-${statusKey}`} key={request.id}>
-                  <header className="approval-card__head">
-                    <div className="approval-card__title">
+                  <div className="approval-card__main">
+                    <header className="approval-card__head">
                       <Badge variant={typeVariant(request.type)} size="sm">
                         {typeLabel(request.type)}
                       </Badge>
-                      <strong>
+                      <strong className="approval-card__course">
                         {request.courseCode}-{request.sectionCode} · {request.courseName}
                       </strong>
                       <span className="approval-card__date">
-                        <Calendar size={13} aria-hidden="true" />
+                        <Calendar size={12} aria-hidden="true" />
                         {formatDate(request.createdAt)}
                       </span>
+                    </header>
+
+                    <div className="approval-card__facts">
+                      <span className="approval-card__fact">
+                        Docente <strong>{request.teacherName}</strong>
+                        {request.periodCode && (
+                          <>
+                            <span className="approval-card__sep">·</span>
+                            {request.periodCode}
+                          </>
+                        )}
+                      </span>
+                      {request.studentName && (
+                        <span className="approval-card__fact">
+                          <UserRound size={11} aria-hidden="true" />
+                          <strong>{request.studentName}</strong>
+                          {request.studentCode && (
+                            <>
+                              <span className="approval-card__sep">·</span>
+                              {request.studentCode}
+                            </>
+                          )}
+                        </span>
+                      )}
+                      {request.evaluationName && (
+                        <span className="approval-card__fact">
+                          Evaluación <strong>{request.evaluationName}</strong>
+                          {scoreDetail && (
+                            <>
+                              <span className="approval-card__sep">·</span>
+                              {scoreDetail}
+                            </>
+                          )}
+                        </span>
+                      )}
                     </div>
+
+                    <p className="approval-card__reason" title={request.reason}>
+                      <span className="approval-card__label">Motivo</span>
+                      <span className="approval-card__text">{request.reason}</span>
+                    </p>
+                    {request.response && (
+                      <p
+                        className="approval-card__reason approval-card__reason--answer"
+                        title={request.response}
+                      >
+                        <span className="approval-card__label">Respuesta</span>
+                        <span className="approval-card__text">{request.response}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="approval-card__side">
                     <Badge variant={statusVariant(request.status)} size="sm">
                       {statusLabel(request.status)}
                     </Badge>
-                  </header>
-
-                  <div className="approval-card__meta">
-                    <div>
-                      <span>Docente</span>
-                      <strong>{request.teacherName}</strong>
-                      {request.periodCode && <small>{request.periodCode}</small>}
-                    </div>
-                    {request.studentName && (
-                      <div>
-                        <span>
-                          <UserRound size={12} aria-hidden="true" /> Estudiante
-                        </span>
-                        <strong>{request.studentName}</strong>
-                        {request.studentCode && <small>{request.studentCode}</small>}
-                      </div>
-                    )}
-                    {request.evaluationName && (
-                      <div>
-                        <span>Evaluación</span>
-                        <strong>{request.evaluationName}</strong>
-                        {scoreDetail && <small>{scoreDetail}</small>}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="approval-card__detail">
-                    <div>
-                      <span className="approval-card__label">Motivo</span>
-                      <p>{request.reason}</p>
-                    </div>
-                    {request.response && (
-                      <div>
-                        <span className="approval-card__label">Respuesta</span>
-                        <p>{request.response}</p>
-                      </div>
-                    )}
-                  </div>
-
-                  <footer className="approval-card__footer">
-                    <span>
+                    <span className="approval-card__stamp">
                       {request.status === 'PENDIENTE'
                         ? 'Pendiente de decisión académica'
                         : `Resuelta ${formatDate(request.reviewedAt)}${request.reviewedBy ? ` · ${request.reviewedBy}` : ''}`}
@@ -330,7 +342,7 @@ export const ApprovalsPage: React.FC = () => {
                         </Button>
                       </div>
                     )}
-                  </footer>
+                  </div>
                 </li>
               );
             })}

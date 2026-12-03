@@ -306,52 +306,66 @@ export const StudentServicesPanel = ({
             )}
           />
         ) : (
-          <ul className="request-list">
-            {requests.map((request) => (
-              <li className="request-card" key={request.id}>
-                <div className="request-card__head">
-                  <div className="request-card__title">
-                    <strong>{TYPE_LABELS[request.type] ?? request.type}</strong>
-                    <span>{formatDateTime(request.createdAt)}</span>
+          <ul className="service-request-list">
+            {requests.map((request) => {
+              const statusKey = request.status.toLowerCase();
+              return (
+                <li className={`service-request is-${statusKey}`} key={request.id}>
+                  <div className="service-request__main">
+                    <div className="service-request__head">
+                      <strong className="service-request__type">
+                        {TYPE_LABELS[request.type] ?? request.type}
+                      </strong>
+                      {request.courseCode && (
+                        <span className="service-request__course">
+                          {request.courseCode}-{request.sectionCode} · {request.courseName}
+                        </span>
+                      )}
+                      <span className="service-request__date">
+                        {formatDateTime(request.createdAt)}
+                      </span>
+                    </div>
+                    <p className="service-request__line" title={request.reason}>
+                      <span className="service-request__label">Motivo</span>
+                      <span className="service-request__text">{request.reason}</span>
+                    </p>
+                    {request.response && (
+                      <p
+                        className="service-request__line service-request__line--answer"
+                        title={request.response}
+                      >
+                        <span className="service-request__label">Respuesta</span>
+                        <span className="service-request__text">{request.response}</span>
+                      </p>
+                    )}
                   </div>
-                  <Badge
-                    variant={STATUS_VARIANTS[request.status as keyof typeof STATUS_VARIANTS] ?? 'outline'}
-                    size="sm"
-                  >
-                    {STATUS_LABELS[request.status] ?? request.status}
-                  </Badge>
-                </div>
-                {request.courseCode && (
-                  <p className="request-card__meta">
-                    {request.courseCode}-{request.sectionCode} · {request.courseName}
-                  </p>
-                )}
-                <p className="request-card__reason">{request.reason}</p>
-                {request.response && (
-                  <p className="request-card__response">
-                    <strong>Respuesta:</strong> {request.response}
-                  </p>
-                )}
-                {request.resolvedAt && (
-                  <p className="request-card__meta">
-                    Resuelta: {formatDateTime(request.resolvedAt)}
-                  </p>
-                )}
-                {request.status === 'PENDIENTE' && (
-                  <div className="request-card__actions">
-                    <Button
+                  <div className="service-request__side">
+                    <Badge
+                      variant={STATUS_VARIANTS[request.status as keyof typeof STATUS_VARIANTS] ?? 'outline'}
                       size="sm"
-                      variant="ghost"
-                      leftIcon={<XCircle size={14} />}
-                      onClick={() => onCancel(request)}
-                      isLoading={cancelingId === request.id}
                     >
-                      Cancelar solicitud
-                    </Button>
+                      {STATUS_LABELS[request.status] ?? request.status}
+                    </Badge>
+                    <span className="service-request__stamp">
+                      {request.resolvedAt
+                        ? `Resuelta el ${formatDateTime(request.resolvedAt)}`
+                        : 'Pendiente de revisión'}
+                    </span>
+                    {request.status === 'PENDIENTE' && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        leftIcon={<XCircle size={14} />}
+                        onClick={() => onCancel(request)}
+                        isLoading={cancelingId === request.id}
+                      >
+                        Cancelar solicitud
+                      </Button>
+                    )}
                   </div>
-                )}
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

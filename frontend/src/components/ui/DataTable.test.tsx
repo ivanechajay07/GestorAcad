@@ -120,7 +120,8 @@ describe('DataTable', () => {
               label: 'Acciones',
               render: () => (
                 <button type="button" className="row-action" onClick={onButton}>
-                  Editar
+                  <svg aria-hidden="true" width="12" height="12" />
+                  <span>Editar</span>
                 </button>
               ),
             },
@@ -136,6 +137,24 @@ describe('DataTable', () => {
     const innerButton = container.querySelector<HTMLButtonElement>('.row-action')!;
     act(() => innerButton.click());
     expect(onButton).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+
+    // Un clic sobre el icono SVG de un botón tampoco debe abrir la fila.
+    act(() => {
+      container
+        .querySelector('.row-action svg')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onButton).toHaveBeenCalledTimes(2);
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+
+    // Lo mismo para cualquier descendiente del control interactivo.
+    act(() => {
+      container
+        .querySelector('.row-action span')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onButton).toHaveBeenCalledTimes(3);
     expect(onRowClick).toHaveBeenCalledTimes(1);
 
     act(() =>

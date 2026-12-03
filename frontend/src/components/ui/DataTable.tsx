@@ -58,11 +58,18 @@ export interface DataTableProps<T> {
   tableLabel?: string;
 }
 
+const INTERACTIVE_SELECTOR =
+  'button, a, input, select, textarea, label, [role="button"], [role="menu"], [role="menuitem"], [contenteditable="true"]';
+
+/**
+ * Un clic sobre cualquier control de la fila (incluidos los iconos SVG que
+ * viven dentro de un botón) no debe disparar también la acción de la fila.
+ * Se usa `Element` en vez de `HTMLElement` porque los `<svg>` no heredan de
+ * `HTMLElement` y antes se colaban como clic de fila.
+ */
 const isInteractiveTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest('button, a, input, select, textarea, label, [role="button"], [role="menu"], [role="menuitem"]')
-  );
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest(INTERACTIVE_SELECTOR));
 };
 
 /**

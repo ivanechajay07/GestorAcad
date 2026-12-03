@@ -109,20 +109,22 @@ export const StudentNotificationsPanel = ({
             className={`notification-card${notification.read ? ' is-read' : ''}`}
             key={notification.id}
           >
-            <div className="notification-card__head">
-              <span className="notification-card__icon" aria-hidden="true">
-                <NotificationIcon size={15} />
-              </span>
-              <Badge
-                variant={NOTIFICATION_VARIANTS[notification.type as keyof typeof NOTIFICATION_VARIANTS] ?? 'outline'}
-                size="sm"
-              >
-                {NOTIFICATION_LABELS[notification.type] ?? notification.type}
-              </Badge>
-              <span className="notification-card__date">{formatDateTime(notification.createdAt)}</span>
+            <span className="notification-card__icon" aria-hidden="true">
+              <NotificationIcon size={16} />
+            </span>
+            <div className="notification-card__body">
+              <div className="notification-card__line">
+                <Badge
+                  variant={NOTIFICATION_VARIANTS[notification.type as keyof typeof NOTIFICATION_VARIANTS] ?? 'outline'}
+                  size="sm"
+                >
+                  {NOTIFICATION_LABELS[notification.type] ?? notification.type}
+                </Badge>
+                <strong className="notification-card__title">{notification.title}</strong>
+                <span className="notification-card__date">{formatDateTime(notification.createdAt)}</span>
+              </div>
+              <p className="notification-card__message">{notification.message}</p>
             </div>
-            <strong className="notification-card__title">{notification.title}</strong>
-            <p className="notification-card__message">{notification.message}</p>
             <div className="notification-card__actions">
               {target && (
                 target.startsWith('/') ? (
