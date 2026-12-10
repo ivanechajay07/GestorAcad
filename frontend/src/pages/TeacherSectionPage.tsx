@@ -2831,34 +2831,40 @@ export const TeacherSectionPage: React.FC = () => {
                 </Badge>
               </div>
 
-              <ul className="approval-list">
+              <ul className="justification-list">
                 {[...pendingJustifications, ...resolvedJustifications].map((justification) => (
                   <li
-                    className={`approval-card is-${justification.status.toLowerCase()}`}
+                    className={`justification-row is-${justification.status.toLowerCase()}`}
                     key={justification.id}
                   >
-                    <div className="approval-card__top">
-                      <span className="cell-mono">{justification.studentCode}</span>
-                      <strong>{justification.studentName}</strong>
-                      <Badge
-                        variant={JUSTIFICATION_VARIANTS[justification.status as keyof typeof JUSTIFICATION_VARIANTS] ?? 'outline'}
-                        size="sm"
-                      >
-                        {JUSTIFICATION_LABELS[justification.status] ?? justification.status}
-                      </Badge>
+                    <div className="justification-row__main">
+                      <div className="justification-row__head">
+                        <strong className="justification-row__student">
+                          {justification.studentName}
+                        </strong>
+                        <span className="justification-row__code">{justification.studentCode}</span>
+                        <Badge
+                          variant={JUSTIFICATION_VARIANTS[justification.status as keyof typeof JUSTIFICATION_VARIANTS] ?? 'outline'}
+                          size="sm"
+                        >
+                          {JUSTIFICATION_LABELS[justification.status] ?? justification.status}
+                        </Badge>
+                        <span className="justification-row__date">
+                          {formatShortDate(justification.date)}
+                          <span className="justification-row__sep">·</span>
+                          Registro: {STATUS_LABELS[justification.attendanceStatus] ?? justification.attendanceStatus}
+                        </span>
+                      </div>
+                      <p className="justification-row__reason">{justification.reason}</p>
+                      {justification.response && (
+                        <p className="justification-row__response">
+                          <span>Respuesta</span>
+                          {justification.response}
+                        </p>
+                      )}
                     </div>
-                    <p className="approval-card__meta">
-                      {formatShortDate(justification.date)} · Registro:{' '}
-                      {STATUS_LABELS[justification.attendanceStatus] ?? justification.attendanceStatus}
-                    </p>
-                    <p className="approval-card__reason">{justification.reason}</p>
-                    {justification.response && (
-                      <p className="approval-card__response">
-                        Respuesta: {justification.response}
-                      </p>
-                    )}
-                    {justification.attachmentName && (
-                      <div className="approval-card__actions">
+                    <div className="justification-row__side">
+                      {justification.attachmentName && (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -2867,26 +2873,30 @@ export const TeacherSectionPage: React.FC = () => {
                         >
                           {justification.attachmentName}
                         </Button>
-                      </div>
-                    )}
-                    {justification.status === 'PENDIENTE' && !closed && (
-                      <div className="approval-card__actions">
-                        <Button
-                          size="sm"
-                          leftIcon={<CheckCircle2 size={14} />}
-                          onClick={() => openResolution(justification, 'APROBADA')}
-                        >
-                          Aprobar
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => openResolution(justification, 'RECHAZADA')}
-                        >
-                          Rechazar
-                        </Button>
-                      </div>
-                    )}
+                      )}
+                      {justification.status === 'PENDIENTE' && !closed ? (
+                        <div className="justification-row__actions">
+                          <Button
+                            size="sm"
+                            leftIcon={<CheckCircle2 size={14} />}
+                            onClick={() => openResolution(justification, 'APROBADA')}
+                          >
+                            Aprobar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => openResolution(justification, 'RECHAZADA')}
+                          >
+                            Rechazar
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="justification-row__state">
+                          {justification.status === 'PENDIENTE' ? 'Acta cerrada' : 'Resuelta'}
+                        </span>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>

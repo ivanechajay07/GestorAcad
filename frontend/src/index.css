@@ -28715,3 +28715,169 @@ a.dash-role-stat:focus-visible {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 12px;
 }
+
+/* Justificaciones de asistencia del portal docente */
+.justification-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.justification-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  border-left: 4px solid var(--status-warn);
+  border-radius: 11px;
+  background: var(--bg-surface);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.justification-row:hover {
+  box-shadow: var(--shadow-sm);
+}
+
+.justification-row.is-aprobada { border-left-color: var(--status-up); }
+.justification-row.is-rechazada { border-left-color: var(--status-down); }
+.justification-row.is-cancelada { border-left-color: var(--text-muted); }
+
+.justification-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px 14px;
+}
+
+.justification-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.justification-row__student {
+  overflow: hidden;
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.justification-row__code {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.justification-row__date {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.justification-row__sep {
+  padding: 0 4px;
+  color: var(--text-muted);
+}
+
+.justification-row__reason {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.justification-row__response {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border-light);
+  border-radius: 7px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.justification-row__response span {
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.justification-row__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 14px;
+  border-left: 1px solid var(--border-light);
+  background: color-mix(in srgb, var(--bg-surface-elevated) 55%, transparent);
+}
+
+.justification-row__side .btn {
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.justification-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.justification-row__state {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .justification-row {
+    grid-template-columns: 1fr;
+  }
+
+  .justification-row__date {
+    margin-left: 0;
+  }
+
+  .justification-row__side {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 14px;
+    border-top: 1px solid var(--border-light);
+    border-left: 0;
+  }
+
+  .justification-row__actions {
+    margin-left: auto;
+  }
+}
